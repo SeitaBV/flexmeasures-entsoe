@@ -16,6 +16,7 @@ distinct assets.
 from typing import List, Optional, Tuple
 
 import pandas as pd
+from entsoe import EntsoePandasClient
 from entsoe.exceptions import NoMatchingDataError
 from flexmeasures import Sensor, Source
 
@@ -254,7 +255,12 @@ def _collect_country_regressors(
     return results
 
 
-def _query_outages(client, country_code: str, from_time, until_time) -> pd.DataFrame:
+def _query_outages(
+    client: EntsoePandasClient,
+    country_code: str,
+    from_time: pd.Timestamp,
+    until_time: pd.Timestamp,
+) -> pd.DataFrame:
     """ENTSO-E answers "no matching data" if no outages were announced."""
     try:
         return client.query_unavailability_of_generation_units(

@@ -1,7 +1,9 @@
 from typing import Optional
 from datetime import datetime
+from logging import Logger
 
 import click
+from entsoe import EntsoePandasClient
 from flask.cli import with_appcontext
 import pandas as pd
 from flexmeasures import Source, Sensor
@@ -21,6 +23,7 @@ from ..utils import (
     create_entsoe_client,
     ensure_country_code_and_timezone,
     ensure_data_source,
+    has_complete_data,
     parse_from_and_to_dates,
     ensure_sensors,
     save_entsoe_series,
@@ -148,6 +151,11 @@ from ..utils import (
     default=False,
     help="If set, the import will abort if the data received is incomplete.",
 )
+@click.option(
+    "--skip-if-complete/--no-skip-if-complete",
+    default=True,
+    help="Skip querying the day-ahead prices if ENTSO-E's prices have already been saved for the whole period (the default), so the import can be scheduled often without querying ENTSO-E needlessly. Regressors (--include-*) are still imported. Use --no-skip-if-complete to pick up prices that ENTSO-E has corrected.",
+)
 @with_appcontext
 @task_with_status_report("entsoe-import-day-ahead-prices")
 def import_day_ahead_prices(
@@ -169,6 +177,7 @@ def import_day_ahead_prices(
     outages_sensor: Optional[Sensor] = None,
     default_import_timerange: str = "today-and-tomorrow",
     fail_on_incomplete_data: bool = False,
+    skip_if_complete: bool = True,
 ):
     """
     Import forecasted prices for any date range, defaulting to today and tomorrow.
@@ -232,25 +241,20 @@ def import_day_ahead_prices(
     log, now = start_import_log(
         "day-ahead price", from_time, until_time, country_code, country_timezone
     )
-
-    log.info("Getting prices ...")
-    prices: pd.Series = client.query_day_ahead_prices(
-        country_code, start=from_time, end=until_time
+    import_prices(
+        client=client,
+        log=log,
+        now=now,
+        dryrun=dryrun,
+        country_code=country_code,
+        country_timezone=country_timezone,
+        pricing_sensor=pricing_sensor,
+        entsoe_data_source=entsoe_data_source,
+        from_time=from_time,
+        until_time=until_time,
+        fail_on_incomplete_data=fail_on_incomplete_data,
+        skip_if_complete=skip_if_complete,
     )
-    prices = drop_data_at_or_after(prices, until_time=until_time)
-    abort_if_data_empty(prices)
-    if fail_on_incomplete_data:
-        abort_if_data_incomplete(
-            prices, from_time, until_time, pricing_sensor.event_resolution
-        )
-    prices = resample_if_needed(prices, pricing_sensor)
-    log.debug("Prices: \n%s" % prices)
-
-    if not dryrun:
-        log.info(f"Saving {len(prices)} beliefs for Sensor {pricing_sensor.name} ...")
-        save_entsoe_series(
-            prices, pricing_sensor, entsoe_data_source, country_timezone, now
-        )
 
     # Optionally, import extra regressor series for price forecasting.
     if (
@@ -278,3 +282,47 @@ def import_day_ahead_prices(
             residual_load_sensor=residual_load_sensor,
             outages_sensor=outages_sensor,
         )
+
+
+def import_prices(
+    client: EntsoePandasClient,
+    log: Logger,
+    now: datetime,
+    dryrun: bool,
+    country_code: str,
+    country_timezone: str,
+    pricing_sensor: Sensor,
+    entsoe_data_source: Source,
+    from_time: pd.Timestamp,
+    until_time: pd.Timestamp,
+    fail_on_incomplete_data: bool,
+    skip_if_complete: bool,
+):
+    """Import the day-ahead prices, unless (with skip_if_complete) ENTSO-E's prices have already been saved for the whole period."""
+    if skip_if_complete and has_complete_data(
+        pricing_sensor, entsoe_data_source, from_time, until_time
+    ):
+        log.info(
+            "Day-ahead prices have already been saved for this period. Skipping them."
+        )
+        return
+
+    log.info("Getting prices ...")
+    prices: pd.Series = client.query_day_ahead_prices(
+        country_code, start=from_time, end=until_time
+    )
+    prices = drop_data_at_or_after(prices, until_time=until_time)
+    abort_if_data_empty(prices)
+    if fail_on_incomplete_data:
+        abort_if_data_incomplete(
+            prices, from_time, until_time, pricing_sensor.event_resolution
+        )
+    prices = resample_if_needed(prices, pricing_sensor)
+    log.debug("Prices: \n%s" % prices)
+
+    if dryrun:
+        return
+    log.info(f"Saving {len(prices)} beliefs for Sensor {pricing_sensor.name} ...")
+    save_entsoe_series(
+        prices, pricing_sensor, entsoe_data_source, country_timezone, now
+    )

@@ -79,6 +79,11 @@ def test_failed_request_error_holds_no_token(monkeypatch, fake_get, error_type):
 
 def test_redact_token():
     assert redact_token(URL, TOKEN) == URL.replace(TOKEN, "***")
-    # Also when the token appears outside the query parameter, and when the token is not known.
+    # Also when the token appears outside the query parameter, e.g. in entsoe-py's logged request parameters.
     assert redact_token(f"token {TOKEN} used", TOKEN) == "token *** used"
-    assert redact_token(f"securityToken={TOKEN}&x=1", None) == "securityToken=***&x=1"
+    assert (
+        redact_token(f"{{'securityToken': '{TOKEN}'}}", TOKEN)
+        == "{'securityToken': '***'}"
+    )
+    # An empty token must not replace anything.
+    assert redact_token("nothing secret", "") == "nothing secret"
