@@ -26,6 +26,8 @@ GREEN_OUTPUTS = {
     "wind_offshore": "Wind Offshore",
 }
 OUTPUTS = ("scheduled_generation", *GREEN_OUTPUTS, "co2_intensity")
+# The column entsoe-py names the scheduled generation, when it also returns scheduled consumption.
+SCHEDULED_GENERATION_COLUMN = "Scheduled Aggregated"
 
 
 class EntsoeDayAheadGenerationSensorsSchema(Schema):
@@ -132,8 +134,13 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
                 country_code, start=from_time, end=until_time
             )
             if isinstance(scheduled_generation, pd.DataFrame):
-                # For some zones, entsoe-py returns a frame, of which the first column is the forecast generation.
-                scheduled_generation = scheduled_generation.iloc[:, 0]
+                # When a zone also publishes scheduled consumption, entsoe-py returns a frame with a column for each,
+                # in the order of the document, so the generation column is picked by name.
+                if SCHEDULED_GENERATION_COLUMN not in scheduled_generation.columns:
+                    raise ValueError(
+                        f"ENTSO-E returned no scheduled generation for {country_code}, only {', '.join(scheduled_generation.columns)}."
+                    )
+                scheduled_generation = scheduled_generation[SCHEDULED_GENERATION_COLUMN]
             series["scheduled_generation"] = self._check(
                 scheduled_generation, "scheduled generation", until_time
             )

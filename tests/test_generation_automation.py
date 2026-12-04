@@ -187,6 +187,22 @@ def test_scheduled_generation_alone_skips_the_green_query(monkeypatch, converted
     assert converted["Scheduled generation"].tolist() == [100.0, 110.0, 120.0, 130.0]
 
 
+def test_scheduled_generation_is_picked_from_a_frame_with_consumption(
+    monkeypatch, converted
+):
+    """When a zone also publishes scheduled consumption, entsoe-py puts it in the first column."""
+    generation = quarter_hours([100.0, 110.0, 120.0, 130.0])
+    frame = pd.DataFrame(
+        {"Scheduled Consumption": [5.0] * 4, "Scheduled Aggregated": generation},
+        index=generation.index,
+    )
+    use_client(monkeypatch, scheduled=frame)
+
+    make_generator("scheduled_generation")._compute()
+
+    assert converted["Scheduled generation"].tolist() == [100.0, 110.0, 120.0, 130.0]
+
+
 def test_co2_intensity_is_derived_from_both_queries(monkeypatch, converted):
     client = use_client(monkeypatch)
 
