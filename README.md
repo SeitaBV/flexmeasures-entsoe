@@ -98,8 +98,9 @@ flexmeasures add automation \
     --config entsoe-generation-config.yml
 ```
 
-The automation records all its series under the `ENTSO-E` source, including the CO₂ intensity,
-which the CLI records under its derived-data source (`FlexMeasures ENTSO-E` by default).
+The automation records all its series under one source, so the CO₂ intensity is recorded under the ENTSO-E source
+(`ENTSOE_DATA_SOURCE_NAME`, `ENTSO-E` by default) rather than the derived-data source
+(`ENTSOE_DERIVED_DATA_SOURCE`, `FlexMeasures ENTSO-E` by default), as the CLI does.
 
 
 ### Importing extra regressors for price forecasting
