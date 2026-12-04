@@ -60,6 +60,7 @@ try:
 except ImportError:
     pass
 else:
+    from .generation.automation import EntsoeDayAheadGenerationImporter  # noqa: E402
     from .prices.automation import EntsoeDayAheadPriceImporter  # noqa: E402
 
     __automation_types__ = [
@@ -69,5 +70,12 @@ else:
             generator_class=EntsoeDayAheadPriceImporter,
             queue="ingestion",
             result_noun="price import",
-        )
+        ),
+        AutomationHandler(
+            type_id="entsoe-day-ahead-generation",
+            display_name="ENTSO-E day-ahead generation",
+            generator_class=EntsoeDayAheadGenerationImporter,
+            queue="ingestion",
+            result_noun="generation import",
+        ),
     ]
