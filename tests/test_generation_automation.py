@@ -277,6 +277,18 @@ def test_an_empty_green_column_is_refused(monkeypatch, converted):
         make_generator("wind_offshore")._compute()
 
 
+def test_co2_intensity_counts_a_missing_green_column_as_zero(monkeypatch, converted):
+    """Zones without offshore wind, such as AT and ES, leave that column out."""
+    use_client(monkeypatch, green=green_forecast().drop(columns="Wind Offshore"))
+
+    make_generator("co2_intensity")._compute()
+
+    grey_factor = 0.598 * 464 + 0.045 * 652 + 0.0718 * 870
+    green_kg = 10.0 * 44.5 / 1000.0 + 20.0 * 14
+    expected = (100.0 * grey_factor + green_kg) / (100.0 + 30.0)
+    assert converted["CO₂ intensity"].iloc[0] == pytest.approx(expected)
+
+
 def test_data_at_the_end_of_the_period_is_left_out(monkeypatch, converted):
     """entsoe-py includes the end of the queried period, which the import excludes."""
     use_client(

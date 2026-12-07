@@ -154,20 +154,8 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
             )
             series.update(self._green_series(green_generation, sensors, country_code))
         if "co2_intensity" in sensors:
-            # Imported here, as the CLI module registers its command on the plugin's blueprint, which imports this module.
-            from .day_ahead import calculate_CO2_content_in_kg
-
             log.info("Computing CO₂ content from the MWh values ...")
-            # The derivation needs the green series at the same timestamps as the scheduled generation.
-            scheduled = series["scheduled_generation"]
-            green = pd.DataFrame(
-                {column: series[output] for output, column in GREEN_OUTPUTS.items()}
-            ).reindex(scheduled.index, method="ffill")
-            co2_in_kg = calculate_CO2_content_in_kg(scheduled, green)
-            all_generation = scheduled + green[list(GREEN_OUTPUTS.values())].sum(
-                axis="columns"
-            )
-            series["co2_intensity"] = (co2_in_kg / all_generation).dropna()
+            series["co2_intensity"] = self._co2_intensity(series, until_time)
 
         results = []
         for output in OUTPUTS:
@@ -216,12 +204,43 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
                 if column in green_generation.columns
                 else pd.Series(dtype=float)
             )
-            if values.empty:
+            if not values.empty:
+                series[output] = values
+            elif output in sensors:
                 raise ValueError(
                     f"ENTSO-E returned no {column} forecast for {country_code}."
                 )
-            series[output] = values
         return series
+
+    @staticmethod
+    def _co2_intensity(
+        series: dict[str, pd.Series], until_time: pd.Timestamp
+    ) -> pd.Series:
+        """Derive the CO₂ intensity from the scheduled generation and the wind & solar forecast."""
+        # Imported here, as the CLI module registers its command on the plugin's blueprint, which imports this module.
+        from .day_ahead import calculate_CO2_content_in_kg
+
+        # The derivation needs the green series at the same timestamps as the scheduled generation.
+        scheduled = series["scheduled_generation"]
+        published = {
+            column: series[output]
+            for output, column in GREEN_OUTPUTS.items()
+            if output in series
+        }
+        green = (
+            pd.DataFrame(published).reindex(scheduled.index, method="ffill")
+            if published
+            else pd.DataFrame(index=scheduled.index)
+        )
+        # A zone without some kind of green generation (e.g. no offshore wind in Austria) leaves its column out.
+        for column in GREEN_OUTPUTS.values():
+            if column not in green.columns:
+                green[column] = 0.0
+        co2_in_kg = calculate_CO2_content_in_kg(scheduled, green)
+        all_generation = scheduled + green[list(GREEN_OUTPUTS.values())].sum(
+            axis="columns"
+        )
+        return (co2_in_kg / all_generation).dropna()
 
     @staticmethod
     def _check(data, description: str, until_time: pd.Timestamp):
