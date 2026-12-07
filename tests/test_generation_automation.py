@@ -277,6 +277,61 @@ def test_an_empty_green_column_is_refused(monkeypatch, converted):
         make_generator("wind_offshore")._compute()
 
 
+def test_co2_intensity_follows_quarter_hourly_green_with_hourly_scheduled_generation(
+    monkeypatch, converted
+):
+    """Zones such as DK_1 publish hourly scheduled generation next to a quarter-hourly wind & solar forecast."""
+    index = pd.date_range(START, periods=4, freq="15min")
+    use_client(
+        monkeypatch,
+        scheduled=pd.Series([100.0], index=pd.date_range(START, periods=1, freq="1h")),
+        green=pd.DataFrame(
+            {
+                "Solar": [10.0, 20.0, 30.0, 40.0],
+                "Wind Onshore": 20.0,
+                "Wind Offshore": 30.0,
+            },
+            index=index,
+        ),
+    )
+
+    make_generator("co2_intensity")._compute()
+
+    grey_factor = 0.598 * 464 + 0.045 * 652 + 0.0718 * 870
+    intensity = converted["CO₂ intensity"]
+    assert intensity.index.tolist() == index.tolist()
+    for solar, value in zip([10.0, 20.0, 30.0, 40.0], intensity):
+        green_kg = solar * 44.5 / 1000.0 + 20.0 * 14 + 30.0 * 17
+        assert value == pytest.approx(
+            (100.0 * grey_factor + green_kg) / (100.0 + solar + 50.0)
+        )
+
+
+def test_co2_intensity_leaves_a_missing_scheduled_hour_out(monkeypatch, converted):
+    """Spreading each hour over its own quarter-hours must not fill a missing hour, as a forward fill would."""
+    until = START + pd.Timedelta(hours=3)
+    monkeypatch.setattr(
+        automation_module,
+        "parse_from_and_to_dates",
+        lambda *args, **kwargs: (START, until),
+    )
+    hours = pd.date_range(START, periods=3, freq="1h")
+    use_client(
+        monkeypatch,
+        scheduled=pd.Series([100.0, 100.0], index=hours[[0, 2]]),
+        green=pd.DataFrame(
+            {"Solar": 10.0, "Wind Onshore": 20.0, "Wind Offshore": 30.0},
+            index=pd.date_range(START, until, freq="15min", inclusive="left"),
+        ),
+    )
+
+    make_generator("co2_intensity")._compute()
+
+    intensity = converted["CO₂ intensity"]
+    assert len(intensity) == 8
+    assert not any(hours[1] <= t < hours[2] for t in intensity.index)
+
+
 def test_co2_intensity_counts_a_missing_green_column_as_zero(monkeypatch, converted):
     """Zones without offshore wind, such as AT and ES, leave that column out."""
     use_client(monkeypatch, green=green_forecast().drop(columns="Wind Offshore"))

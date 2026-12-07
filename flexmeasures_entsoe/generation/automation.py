@@ -10,12 +10,14 @@ from flexmeasures.data.schemas import SensorIdField
 from .. import DEFAULT_DATA_SOURCE_NAME
 from ..utils import (
     count_covered_periods,
+    covered_durations,
     create_entsoe_client,
     drop_data_at_or_after,
     ensure_country_code_and_timezone,
     entsoe_series_to_beliefs,
     parse_from_and_to_dates,
     resample_if_needed,
+    spread_over_periods,
     start_import_log,
 )
 
@@ -220,18 +222,25 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
         # Imported here, as the CLI module registers its command on the plugin's blueprint, which imports this module.
         from .day_ahead import calculate_CO2_content_in_kg
 
-        # The derivation needs the green series at the same timestamps as the scheduled generation.
-        scheduled = series["scheduled_generation"]
+        # The derivation needs all series at the same timestamps, so each is spread over the finest step among them.
+        # Only timestamps that every published series covers get an intensity, so a gap in one stays a gap.
         published = {
             column: series[output]
             for output, column in GREEN_OUTPUTS.items()
             if output in series
         }
-        green = (
-            pd.DataFrame(published).reindex(scheduled.index, method="ffill")
-            if published
-            else pd.DataFrame(index=scheduled.index)
+        step = min(
+            min(covered_durations(s.index, until_time).values())
+            for s in [series["scheduled_generation"], *published.values()]
         )
+        scheduled = spread_over_periods(
+            series["scheduled_generation"], until_time, step
+        )
+        green = pd.DataFrame(index=scheduled.index)
+        for column, values in published.items():
+            green[column] = spread_over_periods(values, until_time, step)
+        green = green.dropna()
+        scheduled = scheduled.loc[green.index]
         # A zone without some kind of green generation (e.g. no offshore wind in Austria) leaves its column out.
         for column in GREEN_OUTPUTS.values():
             if column not in green.columns:
