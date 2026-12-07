@@ -274,18 +274,47 @@ def count_covered_periods(
     """
     if not isinstance(data.index, pd.DatetimeIndex):
         return len(data)
-    starts = list(data.index.unique().sort_values())
-    covered = pd.Timedelta(0)
+    covered = sum(covered_durations(data.index, until_time).values(), pd.Timedelta(0))
+    return int(covered / resolution)
+
+
+def covered_durations(
+    index: pd.DatetimeIndex, until_time: pd.Timestamp
+) -> dict[pd.Timestamp, pd.Timedelta]:
+    """
+    Map each start in the index to the duration its row covers, by the rule count_covered_periods describes.
+    """
+    starts = list(index.unique().sort_values())
+    durations = {}
     for i, start in enumerate(starts):
         next_start = starts[i + 1] if i + 1 < len(starts) else until_time
         spacing = next_start - start
         if i > 0:
             spacing = min(spacing, start - starts[i - 1])
-        covered += next(
+        durations[start] = next(
             (r for r in ENTSOE_RESOLUTIONS if r <= spacing),
             max(spacing, pd.Timedelta(0)),
         )
-    return int(covered / resolution)
+    return durations
+
+
+def spread_over_periods(
+    s: pd.Series, until_time: pd.Timestamp, step: pd.Timedelta
+) -> pd.Series:
+    """
+    Repeat each value over the periods of the given step that its row covers.
+
+    So an hourly value fills its four quarter-hours, while a missing hour stays missing,
+    unlike a forward fill onto a finer index.
+    """
+    s = s[~s.index.duplicated(keep="last")].sort_index()
+    durations = covered_durations(s.index, until_time)
+    starts, values = [], []
+    for start, value in s.items():
+        for k in range(max(1, int(durations[start] / step))):
+            starts.append(start + k * step)
+            values.append(value)
+    return pd.Series(values, index=pd.DatetimeIndex(starts), name=s.name)
 
 
 def abort_if_data_incomplete(

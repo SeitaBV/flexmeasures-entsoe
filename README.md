@@ -67,6 +67,42 @@ The automation currently imports the day-ahead price series only. The CLI remain
 way to import optional regressors and neighboring-country series.
 
 
+### Running the generation import as an automation
+
+This plugin also registers `entsoe-day-ahead-generation`, the automation version of
+`import-day-ahead-generation`. It also uses the `ingestion` queue. Name the sensors to import into;
+each is optional, and the automation only queries ENTSO-E for what the named sensors need.
+Create `entsoe-generation-config.yml`:
+
+```yaml
+sensors:
+  scheduled-generation: 201
+  solar: 202
+  wind-onshore: 203
+  wind-offshore: 204
+  co2-intensity: 205
+country-code: NL
+country-timezone: Europe/Amsterdam
+```
+
+The parameters are the same as for the price automation (`import-range`, `fail-on-incomplete-data`).
+Then create a daily automation on the asset that owns these sensors:
+
+```bash
+flexmeasures add automation \
+    --asset 45 \
+    --name "Import ENTSO-E day-ahead generation" \
+    --type entsoe-day-ahead-generation \
+    --cron "30 14 * * *" \
+    --timezone Europe/Amsterdam \
+    --config entsoe-generation-config.yml
+```
+
+The automation records all its series under one source, so the CO₂ intensity is recorded under the ENTSO-E source
+(`ENTSOE_DATA_SOURCE_NAME`, `ENTSO-E` by default) rather than the derived-data source
+(`ENTSOE_DERIVED_DATA_SOURCE`, `FlexMeasures ENTSO-E` by default), as the CLI does.
+
+
 ### Importing extra regressors for price forecasting
 
 Research on the Dutch (NL) day-ahead market established that ENTSO-E day-ahead *fundamentals* dramatically improve day-ahead **price** forecasting, especially for hard cases (public holidays and the solar-driven midday price collapse):
