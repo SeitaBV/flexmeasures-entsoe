@@ -152,13 +152,7 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
             green_generation = self._check(
                 green_generation, "wind & solar forecast", until_time
             )
-            for output, column in GREEN_OUTPUTS.items():
-                if output in sensors or "co2_intensity" in sensors:
-                    if column not in green_generation.columns:
-                        raise ValueError(
-                            f"ENTSO-E returned no {column} forecast for {country_code}."
-                        )
-                    series[output] = green_generation[column]
+            series.update(self._green_series(green_generation, sensors, country_code))
         if "co2_intensity" in sensors:
             # Imported here, as the CLI module registers its command on the plugin's blueprint, which imports this module.
             from .day_ahead import calculate_CO2_content_in_kg
@@ -204,6 +198,30 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
             )
             results.append({"sensor": sensor, "data": beliefs})
         return results
+
+    @staticmethod
+    def _green_series(
+        green_generation: pd.DataFrame, sensors: dict, country_code: str
+    ) -> dict[str, pd.Series]:
+        """Pick the wind & solar columns that the configured sensors need, without their missing values.
+
+        A column published at a coarser resolution than the others has no values in between.
+        """
+        series = {}
+        for output, column in GREEN_OUTPUTS.items():
+            if output not in sensors and "co2_intensity" not in sensors:
+                continue
+            values = (
+                green_generation[column].dropna()
+                if column in green_generation.columns
+                else pd.Series(dtype=float)
+            )
+            if values.empty:
+                raise ValueError(
+                    f"ENTSO-E returned no {column} forecast for {country_code}."
+                )
+            series[output] = values
+        return series
 
     @staticmethod
     def _check(data, description: str, until_time: pd.Timestamp):

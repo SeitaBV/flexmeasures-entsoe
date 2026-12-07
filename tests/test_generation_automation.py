@@ -241,6 +241,42 @@ def test_missing_green_column_is_refused(monkeypatch, converted):
         make_generator("wind_offshore")._compute()
 
 
+def test_hourly_wind_in_a_quarter_hourly_forecast_covers_the_whole_period(
+    monkeypatch, converted
+):
+    """When solar comes in quarter-hours and wind in hours, entsoe-py leaves the wind empty in between."""
+    index = pd.date_range(START, periods=4, freq="15min")
+    hourly = pd.Series([20.0, None, None, None], index=index)
+    use_client(
+        monkeypatch,
+        green=pd.DataFrame(
+            {"Solar": 10.0, "Wind Onshore": hourly, "Wind Offshore": hourly},
+            index=index,
+        ),
+    )
+    quarter_hourly_wind = FakeSensor(3, "Wind Onshore", timedelta(minutes=15))
+    generator = make_generator()
+    generator._config["sensors"] = {"wind_onshore": quarter_hourly_wind}
+
+    generator._compute(fail_on_incomplete_data=True)
+
+    assert converted["Wind Onshore"].tolist() == [20.0]
+
+
+def test_an_empty_green_column_is_refused(monkeypatch, converted):
+    index = pd.date_range(START, periods=4, freq="15min")
+    use_client(
+        monkeypatch,
+        green=pd.DataFrame(
+            {"Solar": 10.0, "Wind Onshore": 20.0, "Wind Offshore": None},
+            index=index,
+        ),
+    )
+
+    with pytest.raises(ValueError, match="no Wind Offshore forecast"):
+        make_generator("wind_offshore")._compute()
+
+
 def test_data_at_the_end_of_the_period_is_left_out(monkeypatch, converted):
     """entsoe-py includes the end of the queried period, which the import excludes."""
     use_client(
