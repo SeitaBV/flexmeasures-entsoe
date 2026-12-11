@@ -1,6 +1,7 @@
 from typing import Dict, Optional, Tuple, Union
 from datetime import datetime, time, timedelta
 from logging import Logger, getLogger
+import re
 
 from entsoe import EntsoePandasClient
 from flask import current_app, has_app_context
@@ -12,6 +13,7 @@ import pandas as pd
 import click
 import pytz
 import entsoe
+import requests
 
 from flexmeasures.data.utils import get_data_source, save_to_db
 from flexmeasures import (
@@ -240,9 +242,40 @@ def ensure_country_code_and_timezone(
     return country_code, country_timezone
 
 
+REDACTED = "***"
+
+
+def redact_token(text: str, token: str | None) -> str:
+    """Replace the ENTSO-E token in a text, both as the securityToken query parameter and wherever else it appears."""
+    text = re.sub(r"(securityToken=)[^&\s'\"]+", rf"\g<1>{REDACTED}", text)
+    if token:
+        text = text.replace(token, REDACTED)
+    return text
+
+
+class TokenRedactingEntsoePandasClient(EntsoePandasClient):
+    """An ENTSO-E client whose request errors do not hold the API token.
+
+    entsoe-py sends the token as the securityToken query parameter,
+    and requests puts the full URL into its error messages, for an HTTP error status as well as for a connection error or timeout.
+    Those messages end up in logs, in the error an automation run records (shown to whoever may read the automation, and in monitoring digests),
+    and in the job's stored traceback.
+    So a failed request is raised again as the same kind of error, with the token replaced, and without the original error (or its response) attached.
+    """
+
+    def _base_request(
+        self, params: dict, start: pd.Timestamp, end: pd.Timestamp
+    ) -> requests.Response:
+        try:
+            return super()._base_request(params=params, start=start, end=end)
+        except requests.RequestException as exc:
+            redacted = type(exc)(redact_token(str(exc), self.api_key))
+        raise redacted from None
+
+
 def create_entsoe_client() -> EntsoePandasClient:
     auth_token = get_auth_token_from_config_and_set_server_url()
-    client = EntsoePandasClient(api_key=auth_token)
+    client = TokenRedactingEntsoePandasClient(api_key=auth_token)
     return client
 
 
