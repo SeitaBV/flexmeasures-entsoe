@@ -64,6 +64,8 @@ def connection_refused(*args, **kwargs):
 def test_failed_request_error_holds_no_token(monkeypatch, fake_get, error_type):
     """The error keeps its type, so callers can still catch it, but neither its message nor its traceback holds the token."""
     client = create_entsoe_client()
+    # entsoe-py retries a connection error after a delay; keep the retries, but do not wait between them.
+    client.retry_delay = 0
     monkeypatch.setattr(client.session, "get", fake_get)
 
     with pytest.raises(error_type) as exc_info:
