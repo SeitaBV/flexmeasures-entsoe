@@ -15,6 +15,7 @@ from ..utils import (
     drop_data_at_or_after,
     ensure_country_code_and_timezone,
     entsoe_series_to_beliefs,
+    get_job_creation_time,
     parse_from_and_to_dates,
     resample_if_needed,
     spread_over_periods,
@@ -111,7 +112,11 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
             self._config.get("country_timezone"),
         )
         from_time, until_time = parse_from_and_to_dates(
-            None, None, country_timezone, default_to=import_range
+            None,
+            None,
+            country_timezone,
+            default_to=import_range,
+            now=get_job_creation_time(),
         )
         needs_scheduled = (
             "scheduled_generation" in sensors or "co2_intensity" in sensors

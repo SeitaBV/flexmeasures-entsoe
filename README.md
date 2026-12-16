@@ -71,7 +71,7 @@ Set `fail-on-incomplete-data: true` in the parameter file, so that an import wit
     --job-retry-delay PT2H
 ```
 
-This tries again about every 2 hours, at most 4 times. Automations that depend on the import wait until it succeeds or runs out of retries.
+This tries again about every 2 hours, at most 4 times. A retry after midnight still imports the day that the first attempt was for. Automations that depend on the import wait until it succeeds or runs out of retries.
 
 The automation currently imports the day-ahead price series only. The CLI remains the
 way to import optional regressors and neighboring-country series.
