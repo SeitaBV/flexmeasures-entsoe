@@ -86,6 +86,14 @@ def test_day_ahead_price_automation_registration():
     assert handler.queue == "ingestion"
 
 
+def test_imports_are_declared_safe_to_retry():
+    """FlexMeasures only lets automations of a plugin's type retry failed jobs if the plugin declares that safe."""
+    if "safe_to_retry" not in type(__automation_types__[0]).__dataclass_fields__:
+        pytest.skip("This FlexMeasures release does not retry the jobs of plugins.")
+
+    assert [handler.safe_to_retry for handler in __automation_types__] == [True, True]
+
+
 def test_automation_fields_use_wire_safe_names():
     config_fields = EntsoeDayAheadPriceConfigSchema().fields
     parameter_fields = EntsoeDayAheadPriceParametersSchema().fields

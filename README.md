@@ -63,6 +63,16 @@ that includes the ingestion queue must be running:
 flexmeasures jobs run-worker --queue ingestion
 ```
 
+If your FlexMeasures version lets plugin automations retry failed jobs, an import can be tried again until ENTSO-E has published all prices.
+Set `fail-on-incomplete-data: true` in the parameter file, so that an import without all prices fails, and add the retry settings, for example:
+
+```bash
+    --max-job-retries 4 \
+    --job-retry-delay PT2H
+```
+
+This tries again about every 2 hours, at most 4 times. Automations that depend on the import wait until it succeeds or runs out of retries.
+
 The automation currently imports the day-ahead price series only. The CLI remains the
 way to import optional regressors and neighboring-country series.
 
