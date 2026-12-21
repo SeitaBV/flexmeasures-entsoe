@@ -63,6 +63,9 @@ dev = [
     "types-pytz>=2026.3.1.20260727",
     "watchdog>=6.0.0",
     "poethepoet>=0.48.0",
+    # FlexMeasures <= 1.2.0 imports six without declaring it, and python-dateutil 4 no longer pulls it in
+    # (fixed in FlexMeasures PR #3064, milestone 1.2.1). Drop this once FlexMeasures 1.2.1 is the minimum.
+    "six",
 ]
 
 [tool.hatch.version]
