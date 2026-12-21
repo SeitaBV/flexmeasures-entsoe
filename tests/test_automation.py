@@ -1,6 +1,8 @@
 """Registration and schema tests for the ENTSO-E price automation."""
 
 from datetime import datetime, timedelta, timezone
+from importlib import import_module
+from types import SimpleNamespace
 
 from marshmallow import ValidationError
 from flask import Flask
@@ -9,7 +11,7 @@ import pytest
 
 pytest.importorskip("flexmeasures.data.automations")
 
-from flexmeasures_entsoe import __automation_types__  # noqa: E402
+from flexmeasures_entsoe import __automation_types__, utils  # noqa: E402
 from flexmeasures_entsoe.prices.automation import (  # noqa: E402
     EntsoeDayAheadPriceConfigSchema,
     EntsoeDayAheadPriceImporter,
@@ -84,6 +86,70 @@ def test_day_ahead_price_automation_registration():
     assert handler.type_id == "entsoe-day-ahead-prices"
     assert handler.generator_class is EntsoeDayAheadPriceImporter
     assert handler.queue == "ingestion"
+
+
+def test_imports_are_declared_safe_to_retry():
+    """FlexMeasures only lets automations of a plugin's type retry failed jobs if the plugin declares that safe."""
+    if "safe_to_retry" not in type(__automation_types__[0]).__dataclass_fields__:
+        pytest.skip("This FlexMeasures release does not retry the jobs of plugins.")
+
+    assert [handler.safe_to_retry for handler in __automation_types__] == [True, True]
+
+
+def test_imports_are_declared_safe_to_queue_again():
+    """FlexMeasures only queues a run of a plugin's type again, after queueing it failed, if the plugin declares that safe."""
+    if "safe_to_requeue" not in type(__automation_types__[0]).__dataclass_fields__:
+        pytest.skip(
+            "This FlexMeasures release does not queue the runs of plugins again."
+        )
+
+    assert [handler.safe_to_requeue for handler in __automation_types__] == [
+        True,
+        True,
+    ]
+
+
+@pytest.mark.parametrize("importer", ["prices", "generation"])
+def test_a_retry_after_midnight_imports_the_day_the_first_attempt_was_for(
+    monkeypatch, importer
+):
+    """A failed job is retried as the same job, so "tomorrow" keeps counting from when that job was first queued."""
+    # 23:30 on the 23rd in Amsterdam, while the retry runs whenever this test does
+    job = SimpleNamespace(created_at=datetime(2026, 9, 23, 21, 30))
+    monkeypatch.setattr(utils, "get_current_job", lambda: job)
+    module = import_module(f"flexmeasures_entsoe.{importer}.automation")
+    ranges = []
+
+    class StopHere(Exception):
+        pass
+
+    def start_import_log(import_type, from_time, until_time, *args):
+        ranges.append((from_time, until_time))
+        raise StopHere
+
+    monkeypatch.setattr(module, "create_entsoe_client", lambda: None)
+    monkeypatch.setattr(module, "start_import_log", start_import_log)
+    generator_class = {
+        "prices": "EntsoeDayAheadPriceImporter",
+        "generation": "EntsoeDayAheadGenerationImporter",
+    }[importer]
+    generator = object.__new__(getattr(module, generator_class))
+    generator._config = {
+        "sensor": FakeSensor(),
+        "sensors": {"scheduled_generation": FakeSensor()},
+        "country_code": "NL",
+        "country_timezone": "Europe/Amsterdam",
+    }
+
+    with pytest.raises(StopHere):
+        generator._compute(import_range="tomorrow")
+
+    assert ranges == [
+        (
+            pd.Timestamp("2026-09-24", tz="Europe/Amsterdam"),
+            pd.Timestamp("2026-09-25", tz="Europe/Amsterdam"),
+        )
+    ]
 
 
 def test_automation_fields_use_wire_safe_names():

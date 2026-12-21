@@ -65,6 +65,15 @@ else:
     from .generation.automation import EntsoeDayAheadGenerationImporter  # noqa: E402
     from .prices.automation import EntsoeDayAheadPriceImporter  # noqa: E402
 
+    # An import that failed saved nothing, so it can be run again without harm, which lets its automations retry failed jobs.
+    # These handlers leave queueing to FlexMeasures, so a run that failed to be queued can be queued again, too.
+    # Older FlexMeasures releases do not know these settings.
+    retry_settings = {
+        setting: True
+        for setting in ("safe_to_retry", "safe_to_requeue")
+        if setting in AutomationHandler.__dataclass_fields__
+    }
+
     __automation_types__ = [
         AutomationHandler(
             type_id="entsoe-day-ahead-prices",
@@ -72,6 +81,7 @@ else:
             generator_class=EntsoeDayAheadPriceImporter,
             queue="ingestion",
             result_noun="price import",
+            **retry_settings,
         ),
         AutomationHandler(
             type_id="entsoe-day-ahead-generation",
@@ -79,5 +89,6 @@ else:
             generator_class=EntsoeDayAheadGenerationImporter,
             queue="ingestion",
             result_noun="generation import",
+            **retry_settings,
         ),
     ]
