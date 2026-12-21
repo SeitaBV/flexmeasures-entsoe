@@ -145,6 +145,22 @@ You can generate this token after you made an account at ENTSO-E, read more [her
 
 3. To install this plugin locally as a package, activate your FlexMeasures environment and run `uv pip install .` (or `pip install .`).
 
+   For activating the environment, there are two options:
+
+   ```
+   source /path/to/flexmeasures/.venv/bin/activate
+   uv pip install .
+   ```
+
+   ```
+   cd /path/to/flexmeasures
+   uv pip install /path/to/flexmeasures-entsoe
+   ```
+
+   Note:
+   - Use `-e` while developing the plugin, so code changes apply on app restart.
+   - `uv sync` in FlexMeasures (also run by its `make install*` targets) removes the plugin again. Reinstall it afterwards, or use `uv sync --inexact`.
+
 
 ## Testing
 
