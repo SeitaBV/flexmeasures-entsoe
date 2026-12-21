@@ -207,3 +207,29 @@ Other tasks (see `[tool.poe.tasks]` in `pyproject.toml`):
     uv run poe lint        # flake8
     uv run poe format      # black
     uv run poe mypy        # static typing
+
+
+### Versioning
+
+This plugin derives its version from git tags (via hatch-vcs). Tags use a `v` prefix, which hatch-vcs strips: tag `v1.0.0` gives version `1.0.0`.
+
+To release a new version:
+
+- `git tag -s -a vX.Y.Z` (don't forget the `v`)
+- `git push --tags`
+- add a release on GitHub based on the tag
+- close the milestone (if it exists) and open the next
+
+
+### Migration from make/pip to uv
+
+This project has moved from `setup.py` + `Makefile` to uv. If you're an existing contributor:
+
+| Old | New |
+|-----|-----|
+| `make install` | `uv pip install -e .` |
+| `make install-for-dev` | `uv sync && uv run poe install-hooks` |
+| `make test` | `uv run pytest` or `uv run poe test` |
+| `./run_mypy.sh` | `uv run poe mypy` |
+
+If you had the old hooks installed, reinstall them: `uv run poe install-hooks`
