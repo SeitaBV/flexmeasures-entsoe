@@ -69,9 +69,13 @@ dev = [
 source = "vcs"
 
 [tool.hatch.version.raw-options]
-# The repo carries no git tags yet, so fall back to the hand-written version.
+# Only used when building without git metadata (e.g. from a GitHub source archive).
 fallback_version = "0.10"
 local_scheme = "no-local-version"
+
+[tool.hatch.build.hooks.vcs]
+# Written at build/install time, so __init__.py can expose __version__ to FlexMeasures.
+version-file = "flexmeasures_entsoe/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["flexmeasures_entsoe"]

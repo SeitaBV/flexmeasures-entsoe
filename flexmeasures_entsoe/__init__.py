@@ -10,7 +10,10 @@ DEFAULT_COUNTRY_TIMEZONE = "Europe/Amsterdam"  # This is what we receive, even i
 DEFAULT_DATA_SOURCE_NAME = "ENTSO-E"
 DEFAULT_DERIVED_DATA_SOURCE = "FlexMeasures ENTSO-E"
 
-__version__ = "0.10"
+try:
+    from ._version import __version__
+except ImportError:  # source checkout loaded by path, never installed
+    __version__ = "unknown"
 __settings__ = {
     "ENTSOE_AUTH_TOKEN": dict(
         description="You can generate this token after you made an account at ENTSO-E.",
