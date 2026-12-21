@@ -96,6 +96,19 @@ def test_imports_are_declared_safe_to_retry():
     assert [handler.safe_to_retry for handler in __automation_types__] == [True, True]
 
 
+def test_imports_are_declared_safe_to_queue_again():
+    """FlexMeasures only queues a run of a plugin's type again, after queueing it failed, if the plugin declares that safe."""
+    if "safe_to_requeue" not in type(__automation_types__[0]).__dataclass_fields__:
+        pytest.skip(
+            "This FlexMeasures release does not queue the runs of plugins again."
+        )
+
+    assert [handler.safe_to_requeue for handler in __automation_types__] == [
+        True,
+        True,
+    ]
+
+
 @pytest.mark.parametrize("importer", ["prices", "generation"])
 def test_a_retry_after_midnight_imports_the_day_the_first_attempt_was_for(
     monkeypatch, importer

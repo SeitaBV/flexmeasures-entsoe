@@ -64,12 +64,13 @@ else:
     from .prices.automation import EntsoeDayAheadPriceImporter  # noqa: E402
 
     # An import that failed saved nothing, so it can be run again without harm, which lets its automations retry failed jobs.
-    # Older FlexMeasures releases do not know this setting.
-    retry_settings = (
-        {"safe_to_retry": True}
-        if "safe_to_retry" in AutomationHandler.__dataclass_fields__
-        else {}
-    )
+    # These handlers leave queueing to FlexMeasures, so a run that failed to be queued can be queued again, too.
+    # Older FlexMeasures releases do not know these settings.
+    retry_settings = {
+        setting: True
+        for setting in ("safe_to_retry", "safe_to_requeue")
+        if setting in AutomationHandler.__dataclass_fields__
+    }
 
     __automation_types__ = [
         AutomationHandler(
