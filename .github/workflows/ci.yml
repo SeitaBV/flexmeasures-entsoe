@@ -73,6 +73,12 @@ jobs:
         # its own, so it is installed on top of the synced environment.
         run: uv pip install "${{ matrix.flexmeasures.requirement }}"
 
+      - name: Install pandas 3
+        # uv.lock pins pandas 2, which the Python 3.10 jobs keep testing.
+        # pandas 3 needs Python 3.11 or newer, so those jobs test it on top of each FlexMeasures version.
+        if: matrix.python-version != '3.10'
+        run: uv pip install "pandas>=3"
+
       - name: Run tests
         run: uv run --no-sync pytest
 
