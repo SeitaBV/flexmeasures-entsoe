@@ -210,7 +210,7 @@ or, if you want to keep these sensors in their original resolution, and find tha
 
 First of all, this is a FlexMeasures plugin. Consult the FlexMeasures documentation for setup.
 
-1. Add the plugin to [the `FLEXMEASURES_PLUGINS` setting](https://flexmeasures.readthedocs.io/stable/configuration.html#flexmeasures-plugins). Either use `/path/to/flexmeasures-entsoe/flexmeasures_entsoe` or `flexmeasures_entsoe` if you installed this as a package locally (see below).
+1. Add the plugin to [the `FLEXMEASURES_PLUGINS` setting](https://flexmeasures.readthedocs.io/stable/configuration.html#flexmeasures-plugins). Either use `/path/to/flexmeasures-entsoe/flexmeasures_entsoe` or `flexmeasures_entsoe` if you installed this as a package locally (see step 3 below).
 
 2. Add `ENTSOE_AUTH_TOKEN` to your FlexMeasures config (e.g. ~/.flexmeasures.cfg).
 You can generate this token after you made an account at ENTSO-E, read more [here](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token). 
@@ -224,7 +224,23 @@ You can generate this token after you made an account at ENTSO-E, read more [her
    The `ENTSOE_DERIVED_DATA_SOURCE` option is used to name the source of data that this plugin derives from ENTSO-E data, like a CO₂ signal.
    Original ENTSO-E data is reported as being sourced by `"ENTSO-E"`.
 
-3. To install this plugin locally as a package, try `pip install .`.
+3. To install this plugin locally as a package, activate your FlexMeasures environment and run `uv pip install .` (or `pip install .`).
+
+   For activating the environment, there are two options:
+
+   ```
+   source /path/to/flexmeasures/.venv/bin/activate
+   uv pip install .
+   ```
+
+   ```
+   cd /path/to/flexmeasures
+   uv pip install /path/to/flexmeasures-entsoe
+   ```
+
+   Note:
+   - Use `-e` while developing the plugin, so code changes apply on app restart.
+   - `uv sync` in FlexMeasures (also run by its `make install*` targets) removes the plugin again. Reinstall it afterwards, or use `uv sync --inexact`.
 
 
 ## Testing
@@ -250,7 +266,7 @@ This plugin targets two distinct FlexMeasures capability tiers:
 This package supports Python 3.10 through 3.12, following the Python support policy of the currently supported FlexMeasures releases.
 
 The oldest supported FlexMeasures release line is `0.31.*`.
-CI is run against `0.31.*` (minimum supported legacy release), `0.32.*` (first account-linked release), `1.2.*` (first release to support pandas 3), and the latest released FlexMeasures version across all supported Python versions.
+CI is run against `0.31.*` (minimum supported legacy release), `0.32.*` (first account-linked release), `1.0.*`, `1.2.*` (first release to support pandas 3), and the latest released FlexMeasures version across all supported Python versions.
 FlexMeasures `1.2.*` needs Python 3.11 or newer, so it is not tested on Python 3.10.
 The plugin works with both pandas 2 and pandas 3; pandas 3 needs Python 3.11 or newer, so the Python 3.10 jobs keep testing pandas 2.
 When a new FlexMeasures release introduces breaking changes the matrix should be updated accordingly.
@@ -258,15 +274,45 @@ When a new FlexMeasures release introduces breaking changes the matrix should be
 
 ## Development
 
-To keep our code quality high, we use pre-commit:
+We use [uv](https://docs.astral.sh/uv/) to manage the development environment.
+Set it up (this installs FlexMeasures and all dev tooling into `.venv`, plus our git hooks):
 
-    pip install pre-commit black flake8 mypy
-    pre-commit install
+    uv sync
+    uv run poe install-hooks
 
-or:
-    
-    make install-for-dev
+To keep our code quality high, we use pre-commit. Try it:
 
-Try it:
+    uv run pre-commit run --all-files --show-diff-on-failure
 
-    pre-commit run --all-files --show-diff-on-failure
+Other tasks (see `[tool.poe.tasks]` in `pyproject.toml`):
+
+    uv run pytest          # run the test suite
+    uv run poe lint        # flake8
+    uv run poe format      # black
+    uv run poe mypy        # static typing
+
+
+### Versioning
+
+This plugin derives its version from git tags (via hatch-vcs). Tags use a `v` prefix, which hatch-vcs strips: tag `v1.0.0` gives version `1.0.0`.
+
+To release a new version:
+
+- `git tag -s -a vX.Y.Z` (don't forget the `v`)
+- `git push --tags`
+- add a release on GitHub based on the tag
+- close the milestone (if it exists) and open the next
+
+
+### Migration from make/pip to uv
+
+This project has moved from `setup.py` + `Makefile` to uv. If you're an existing contributor:
+
+| Old | New |
+|-----|-----|
+| `make install` | `uv pip install -e .` |
+| `make install-for-dev` | `uv sync && uv run poe install-hooks` |
+| `make test` | `uv run pytest` or `uv run poe test` |
+| `./run_mypy.sh` | `uv run poe mypy` |
+
+If you had the old hooks installed, reinstall them: `uv run poe install-hooks`
