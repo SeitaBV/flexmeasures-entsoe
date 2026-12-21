@@ -250,7 +250,9 @@ This plugin targets two distinct FlexMeasures capability tiers:
 This package supports Python 3.10 through 3.12, following the Python support policy of the currently supported FlexMeasures releases.
 
 The oldest supported FlexMeasures release line is `0.31.*`.
-CI is run against `0.31.*` (minimum supported legacy release), `0.32.*` (first account-linked release), and the latest released FlexMeasures version across all supported Python versions.
+CI is run against `0.31.*` (minimum supported legacy release), `0.32.*` (first account-linked release), `1.2.*` (first release to support pandas 3), and the latest released FlexMeasures version across all supported Python versions.
+FlexMeasures `1.2.*` needs Python 3.11 or newer, so it is not tested on Python 3.10.
+The plugin works with both pandas 2 and pandas 3; pandas 3 needs Python 3.11 or newer, so the Python 3.10 jobs keep testing pandas 2.
 When a new FlexMeasures release introduces breaking changes the matrix should be updated accordingly.
 
 
