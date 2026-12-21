@@ -23,4 +23,3 @@ def load_requirements(use_case):
 
 
 setup(install_requires=load_requirements("app"))
-
