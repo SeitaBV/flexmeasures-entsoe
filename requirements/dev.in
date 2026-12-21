@@ -9,3 +9,6 @@ pytest-runner
 types-pytz
 setuptools_scm
 watchdog
+# FlexMeasures <= 1.2.0 imports six without declaring it, and python-dateutil 4 no longer pulls it in (fixed in FlexMeasures PR #3043).
+# Drop this once a fixed FlexMeasures release is the minimum.
+six
