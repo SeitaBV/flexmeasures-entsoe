@@ -1,3 +1,4 @@
+import contextlib
 from typing import Dict, Optional, Tuple, Union
 from datetime import datetime, time, timedelta
 from logging import Logger, getLogger
@@ -7,6 +8,7 @@ from entsoe import EntsoePandasClient
 from flask import current_app, has_app_context
 from packaging import version
 from pandas.tseries.frequencies import to_offset
+from pandas.tseries.offsets import BaseOffset
 import numpy as np
 from sqlalchemy import func
 import pandas as pd
@@ -460,13 +462,33 @@ def _resample_mixed_resolutions(
     return s
 
 
-def resample_if_needed(s: pd.Series, sensor: Sensor) -> pd.Series:
+INFER_FREQ_RETURNS_OFFSET = "future.infer_freq_returns_offset"
+
+
+def infer_frequency(index: pd.DatetimeIndex) -> Optional[BaseOffset]:
+    """Infer the frequency of the index as an offset, or None if it has none.
+
+    pandas 3.1 warns that pd.infer_freq will return an offset instead of a string,
+    so we opt into that where pandas offers the option, and turn a string into an offset otherwise.
+    """
     try:
-        inferred_frequency = pd.infer_freq(s.index)
+        pd.get_option(INFER_FREQ_RETURNS_OFFSET)
+    except KeyError:  # pandas < 3.1 has no such option
+        options = contextlib.nullcontext()
+    else:
+        options = pd.option_context(INFER_FREQ_RETURNS_OFFSET, True)
+    try:
+        with options:
+            frequency = pd.infer_freq(index)
     except ValueError:  # pd.infer_freq needs at least 3 timestamps
-        inferred_frequency = None
+        return None
+    return None if frequency is None else to_offset(frequency)
+
+
+def resample_if_needed(s: pd.Series, sensor: Sensor) -> pd.Series:
+    inferred_frequency = infer_frequency(s.index)
     if inferred_frequency is not None:
-        inferred_resolution = pd.to_timedelta(to_offset(inferred_frequency))
+        inferred_resolution = pd.to_timedelta(inferred_frequency)
     else:
         # Gaps in the data (e.g. hours missing from a neighbour zone's series)
         # defeat pd.infer_freq. The most common spacing between consecutive
