@@ -22,7 +22,7 @@ RUN_COMMAND = object()
 @pytest.fixture
 def zone_setup(monkeypatch):
     """Record what the command creates and runs, in place of a database and a queue."""
-    zone = SimpleNamespace(id=1, name="zone")
+    zone = SimpleNamespace(id=1, name="zone", latitude=None, longitude=None)
     recorded = SimpleNamespace(
         zone=zone, automations=[], sensors=[], runs=[], commits=0, timezone=None
     )
@@ -183,3 +183,26 @@ def test_configurations_name_only_fields_that_the_automation_type_has(spec):
     }
     assert set(config) <= known
     assert all(isinstance(r, timedelta) for _, _, r, _ in spec.sensor_specifications)
+
+
+def test_the_asset_is_located_in_the_zone(zone_setup):
+    add_zone(country_code="BE")
+
+    assert 49.5 < zone_setup.zone.latitude < 51.5
+    assert 2.5 < zone_setup.zone.longitude < 6.4
+
+
+def test_an_existing_location_is_kept(zone_setup):
+    zone_setup.zone.latitude, zone_setup.zone.longitude = 50.0, 5.0
+
+    add_zone(country_code="BE")
+
+    assert (zone_setup.zone.latitude, zone_setup.zone.longitude) == (50.0, 5.0)
+
+
+def test_a_country_with_several_bidding_zones_gets_a_warning(zone_setup, capsys):
+    add_zone(country_code="IT")
+    assert "IT_NORD" in capsys.readouterr().out
+
+    add_zone(country_code="IT_NORD")
+    assert "not a bidding zone" not in capsys.readouterr().out

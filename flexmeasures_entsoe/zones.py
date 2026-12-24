@@ -22,6 +22,7 @@ from sqlalchemy import select
 from . import entsoe_data_bp
 from .annotations.holidays import get_calendar_class
 from .generation import generation_sensors
+from .geography import get_bidding_zones, get_central_location
 from .prices import pricing_sensors
 from .prices.regressors import OUTAGES_SENSOR_SPEC, timezone_for
 from .utils import (
@@ -173,7 +174,7 @@ def add_zone(
     """
     Set up a transmission zone, including the automations that keep it up to date.
 
-    This adds a public asset with the zone's sensors,
+    This adds a public asset, located centrally in the zone, with the zone's sensors,
     and active automations that import its day-ahead prices and annotate it with its public holidays.
 
     Running this again only adds what is missing. For example, use --with-generation later on to also import generation.
@@ -190,6 +191,14 @@ def add_zone(
     except (KeyError, ValueError):
         raise click.UsageError(f"ENTSO-E has no country or zone '{country_code}'.")
 
+    bidding_zones = get_bidding_zones(country_code)
+    if bidding_zones:
+        click.secho(
+            f"{country_code} is not a bidding zone, so ENTSO-E probably has no day-ahead prices for it."
+            f" Use {' or '.join(bidding_zones)} instead.",
+            **MsgStyle.WARN,
+        )
+
     specs = [PRICES]
     if with_generation:
         specs.append(GENERATION)
@@ -204,6 +213,9 @@ def add_zone(
         )
 
     zone = ensure_transmission_zone_asset(country_code)
+    location = get_central_location(country_code)
+    if location and zone.latitude is None and zone.longitude is None:
+        zone.latitude, zone.longitude = location
     created = [
         automation
         for spec in specs

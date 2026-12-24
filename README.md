@@ -28,7 +28,7 @@ On FlexMeasures v1.1.0 or later, one command sets up a transmission zone that ke
 
     flexmeasures entsoe add-zone --country BE
 
-This adds a public asset ("BE transmission zone") with a price sensor, and two active automations:
+This adds a public asset ("BE transmission zone"), located centrally in the zone, with a price sensor, and two active automations:
 one imports the day-ahead prices, the other adds the public holidays.
 Add `--with-generation` to also import the day-ahead generation forecasts and CO₂ intensity,
 and `--with-outages` to also annotate the zone with outages of generation units and import the capacity they make unavailable.
@@ -38,7 +38,9 @@ You can run the command again at any time. It only adds what is missing:
 an automation of the same type that the zone already has is left as it is, also if it's inactive.
 
 The automations need `flexmeasures jobs run-automations` to run every minute, and a worker that includes the ingestion queue.
-Use the code of the bidding zone where it differs from the country, such as `DE_LU` for German prices.
+Use the code of the bidding zone where it differs from the country, such as `DE_LU` for German prices, or `IT_NORD` for those in the north of Italy.
+The command warns you if a code is not that of a bidding zone.
+The location comes from the zone outlines in `entsoe-py`. Where it has none, such as for `GB`, or if the asset already has a location, none is set.
 
 The next sections describe how to create each automation yourself, for instance on another asset.
 
