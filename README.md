@@ -35,6 +35,7 @@ Each new automation also runs once right away, unless you use `--no-run-now`.
 
 You can run the command again at any time. It only adds what is missing:
 an automation of the same type that the zone already has is left as it is, also if it's inactive.
+It also sets up the graphs on the asset's graphs page. If you changed those, your graphs stay as they are, and only graphs for newly added automations are put below them.
 
 The automations need `flexmeasures jobs run-automations` to run every minute, and a worker that includes the ingestion queue.
 Use the code of the bidding zone where it differs from the country, such as `DE_LU` for German prices, or `IT_NORD` for those in the north of Italy.
