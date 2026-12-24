@@ -62,6 +62,7 @@ try:
 except ImportError:
     pass
 else:
+    from .annotations.holidays import HolidayAnnotator  # noqa: E402
     from .generation.automation import EntsoeDayAheadGenerationImporter  # noqa: E402
     from .prices.automation import EntsoeDayAheadPriceImporter  # noqa: E402
 
@@ -79,5 +80,12 @@ else:
             generator_class=EntsoeDayAheadGenerationImporter,
             queue="ingestion",
             result_noun="generation import",
+        ),
+        AutomationHandler(
+            type_id="public-holidays",
+            display_name="Public holidays",
+            generator_class=HolidayAnnotator,
+            queue="ingestion",
+            result_noun="holiday update",
         ),
     ]

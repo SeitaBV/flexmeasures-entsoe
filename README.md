@@ -103,6 +103,37 @@ The automation records all its series under one source, so the CO₂ intensity i
 (`ENTSOE_DERIVED_DATA_SOURCE`, `FlexMeasures ENTSO-E` by default), as the CLI does.
 
 
+### Annotating public holidays as an automation
+
+Public holidays help forecasting, but someone has to add them every year.
+The `public-holidays` automation does that: it annotates its asset with the national public holidays of this year and the next.
+ENTSO-E doesn't publish holidays, so they are computed by the `workalendar` package, which FlexMeasures already uses.
+No token is needed. Create `holidays-config.yml`:
+
+```yaml
+country-code: BE
+```
+
+Then create a monthly automation on the asset to annotate, such as the transmission zone:
+
+```bash
+flexmeasures add automation \
+    --asset 45 \
+    --name "Add public holidays" \
+    --type public-holidays \
+    --cron "0 3 1 * *" \
+    --timezone Europe/Brussels \
+    --config holidays-config.yml
+```
+
+- Each run only adds holidays that are missing, also if the others came from `flexmeasures add holidays`. It never changes or removes any.
+- Set the parameter `years-ahead` (1 by default) to look further ahead.
+- The timezone is that of the country, unless you set `country-timezone` in the configuration.
+- Regional holidays are left out. A bidding zone gets the holidays of the country its code starts with, so `DE_LU` gets the German ones.
+
+To use the holidays in a forecast, refer to the asset in the forecaster's `annotation-regressors`.
+
+
 ### Importing extra regressors for price forecasting
 
 Research on the Dutch (NL) day-ahead market established that ENTSO-E day-ahead *fundamentals* dramatically improve day-ahead **price** forecasting, especially for hard cases (public holidays and the solar-driven midday price collapse):
