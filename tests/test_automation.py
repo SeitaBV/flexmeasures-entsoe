@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
+from entsoe.exceptions import NoMatchingDataError
 from marshmallow import ValidationError
 from flask import Flask
 import pandas as pd
@@ -187,3 +188,22 @@ def test_automation_source_is_named_like_the_cli_source(configured_name, expecte
     # The model still tells the automation's source apart from the CLI's, which has none.
     assert source_info["model"] == "EntsoeDayAheadPriceImporter"
     assert source_info["source_type"] == "market"
+
+
+@pytest.mark.parametrize("zone, hint", [("IT", "IT_NORD"), ("NL", None)])
+def test_a_zone_without_prices_is_named_in_the_error(monkeypatch, zone, hint):
+    """entsoe-py's own error says nothing at all."""
+    client, _, _ = prepare_compute(monkeypatch, None)
+
+    def query_day_ahead_prices(*args, **kwargs):
+        raise NoMatchingDataError
+
+    client.query_day_ahead_prices = query_day_ahead_prices
+    generator = make_generator()
+    generator._config["country_code"] = zone
+
+    with pytest.raises(ValueError, match=f"no day-ahead prices for {zone} ") as exc:
+        generator._compute()
+
+    assert ("not a bidding zone" in str(exc.value)) == (hint is not None)
+    assert hint is None or hint in str(exc.value)
