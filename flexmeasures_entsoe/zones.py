@@ -107,10 +107,11 @@ OUTAGES = ZoneAutomation(
     configure=lambda sensors: {
         "sensors": {output: sensors[name].id for output, name in OUTAGE_OUTPUTS.items()}
     },
+    graphs=(("Unavailable generation capacity", tuple(OUTAGE_OUTPUTS.values())),),
 )
 
 # In the order in which their graphs are shown
-AUTOMATIONS: tuple[ZoneAutomation, ...] = (PRICES, GENERATION, HOLIDAYS)
+AUTOMATIONS: tuple[ZoneAutomation, ...] = (PRICES, GENERATION, OUTAGES, HOLIDAYS)
 
 
 def set_up_graphs(zone: Asset, created: list[ZoneAutomation]):

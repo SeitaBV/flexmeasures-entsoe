@@ -244,7 +244,7 @@ def graphs_of(zone) -> dict:
 
 
 def test_the_sensors_are_shown_in_graphs(zone_setup):
-    add_zone(country_code="BE", with_generation=True)
+    add_zone(country_code="BE", with_generation=True, with_outages=True)
 
     assert graphs_of(zone_setup.zone) == {
         "Day-ahead prices": ["Day-ahead prices"],
@@ -255,6 +255,11 @@ def test_the_sensors_are_shown_in_graphs(zone_setup):
             "Wind Offshore",
         ],
         "CO₂ intensity": ["CO₂ intensity"],
+        "Unavailable generation capacity": [
+            "Generation outages",
+            "Planned generation outages",
+            "Unplanned generation outages",
+        ],
     }
 
 
