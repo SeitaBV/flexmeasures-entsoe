@@ -138,7 +138,7 @@ def set_up_automation(
     "--country",
     "country_code",
     required=False,
-    help="ENTSO-E country or bidding zone code (such as BE, DE_LU, FR or NL). Defaults to the ENTSOE_COUNTRY_CODE setting.",
+    help="ENTSO-E bidding zone code (such as BE, DE_LU, FR or NL). Defaults to the ENTSOE_COUNTRY_CODE setting.",
 )
 @click.option(
     "--timezone",
@@ -193,10 +193,8 @@ def add_zone(
 
     bidding_zones = get_bidding_zones(country_code)
     if bidding_zones:
-        click.secho(
-            f"{country_code} is not a bidding zone, so ENTSO-E probably has no day-ahead prices for it."
-            f" Use {' or '.join(bidding_zones)} instead.",
-            **MsgStyle.WARN,
+        raise click.UsageError(
+            f"{country_code} is not a bidding zone. Use {' or '.join(bidding_zones)} instead."
         )
 
     specs = [PRICES]

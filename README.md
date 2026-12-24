@@ -39,7 +39,7 @@ an automation of the same type that the zone already has is left as it is, also 
 
 The automations need `flexmeasures jobs run-automations` to run every minute, and a worker that includes the ingestion queue.
 Use the code of the bidding zone where it differs from the country, such as `DE_LU` for German prices, or `IT_NORD` for those in the north of Italy.
-The command warns you if a code is not that of a bidding zone.
+For the code of a country with other bidding zones, such as `IT`, the command adds nothing and lists the zones to use.
 The location comes from the zone outlines in `entsoe-py`. Where it has none, such as for `GB`, or if the asset already has a location, none is set.
 
 The next sections describe how to create each automation yourself, for instance on another asset.

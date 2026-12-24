@@ -200,9 +200,13 @@ def test_an_existing_location_is_kept(zone_setup):
     assert (zone_setup.zone.latitude, zone_setup.zone.longitude) == (50.0, 5.0)
 
 
-def test_a_country_with_several_bidding_zones_gets_a_warning(zone_setup, capsys):
-    add_zone(country_code="IT")
-    assert "IT_NORD" in capsys.readouterr().out
+@pytest.mark.parametrize("country, zone", [("IT", "IT_NORD"), ("DE", "DE_LU")])
+def test_a_country_that_is_not_a_bidding_zone_is_refused(zone_setup, country, zone):
+    with pytest.raises(click.UsageError, match=f"not a bidding zone.*{zone}"):
+        add_zone(country_code=country)
 
-    add_zone(country_code="IT_NORD")
-    assert "not a bidding zone" not in capsys.readouterr().out
+    assert zone_setup.automations == []
+    assert zone_setup.commits == 0
+
+    add_zone(country_code=zone)
+    assert len(zone_setup.automations) == 2
