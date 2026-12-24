@@ -31,7 +31,7 @@ On FlexMeasures v1.1.0 or later, one command sets up a transmission zone that ke
 This adds a public asset ("BE transmission zone"), located centrally in the zone, with a price sensor, and two active automations:
 one imports the day-ahead prices, the other adds the public holidays.
 Add `--with-generation` to also import the day-ahead generation forecasts and CO₂ intensity,
-and `--with-outages` to also annotate the zone with outages of generation units and import the capacity they make unavailable.
+and `--with-outages` to also import how much generation capacity is unavailable because of outages.
 Each new automation also runs once right away, unless you use `--no-run-now`.
 
 You can run the command again at any time. It only adds what is missing:
@@ -157,18 +157,21 @@ flexmeasures add automation \
 To use the holidays in a forecast, refer to the asset in the forecaster's `annotation-regressors`.
 
 
-### Annotating outages as an automation
+### Running the outage import as an automation
 
-The `entsoe-outages` automation annotates its asset with the planned maintenance and unplanned outages of generation units in the zone.
-An annotation reads, for example, "Planned maintenance: Doel 4 (Nuclear), up to 1039 MW unavailable [<ENTSO-E's ID of the outage>]".
-Create `outages-config.yml`:
+The `entsoe-outages` automation imports how much generation capacity (MW) is unavailable per hour, from tomorrow until 30 days ahead:
+in total, because of planned maintenance, and because of unplanned outages. Create `entsoe-outages-config.yml`, naming at least one of the sensors:
 
 ```yaml
+sensors:
+  total: 206
+  planned: 207
+  unplanned: 208
 country-code: BE
-sensor: 206  # optional, to also record the total unavailable capacity (MW)
+country-timezone: Europe/Brussels
 ```
 
-Then create an hourly automation on the asset to annotate:
+Then create an hourly automation on the asset that owns these sensors:
 
 ```bash
 flexmeasures add automation \
@@ -177,15 +180,13 @@ flexmeasures add automation \
     --type entsoe-outages \
     --cron "35 * * * *" \
     --timezone Europe/Brussels \
-    --config outages-config.yml
+    --config entsoe-outages-config.yml
 ```
 
-- The belief time of an annotation is when ENTSO-E published it. If an outage is extended, shortened or otherwise changed, or is cancelled or withdrawn,
-  that is added as a new annotation with a later belief time, and the earlier one stays. The ID in brackets tells which annotations are about the same outage.
-- FlexMeasures charts show all of these, so also what no longer holds.
-- Each run looks at outages from a week ago until 30 days ahead (parameters `days-back` and `days-ahead`). A change that moves an outage entirely out of that period isn't noticed.
-- New outages of less than 100 MW are left out (parameter `min-unavailable-mw`), but they do count in the sensor data.
-- Each run updates the sensor from tomorrow on, so what it holds for a day is what was known before that day.
+- Each run records what changed, with the time of the run as belief time. For example, if an outage is extended or withdrawn, only the hours it affects get new values.
+- A unit with several outages at the same time counts once, with the largest of them. If these are of both kinds, it counts in both, so the two can add up to more than the total.
+- Planned maintenance is known well ahead, but most unplanned outages are not, so expect the total for later days to go up.
+- Set the parameter `days-ahead` (30 by default) to look further ahead.
 
 
 ### Importing extra regressors for price forecasting

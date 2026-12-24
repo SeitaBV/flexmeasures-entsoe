@@ -23,8 +23,9 @@ from . import entsoe_data_bp
 from .annotations.holidays import get_calendar_class
 from .generation import generation_sensors
 from .geography import get_bidding_zones, get_central_location
+from .outages import outage_sensors
 from .prices import pricing_sensors
-from .prices.regressors import OUTAGES_SENSOR_SPEC, timezone_for
+from .prices.regressors import timezone_for
 from .utils import (
     ensure_country_code_and_timezone,
     ensure_sensors,
@@ -40,6 +41,12 @@ GENERATION_OUTPUTS = {
     "wind-onshore": "Wind Onshore",
     "wind-offshore": "Wind Offshore",
     "co2-intensity": "CO₂ intensity",
+}
+
+OUTAGE_OUTPUTS = {
+    "total": "Generation outages",
+    "planned": "Planned generation outages",
+    "unplanned": "Unplanned generation outages",
 }
 
 
@@ -85,8 +92,10 @@ OUTAGES = ZoneAutomation(
     type_id="entsoe-outages",
     name="Import ENTSO-E outages",
     cronstr="35 * * * *",
-    sensor_specifications=(OUTAGES_SENSOR_SPEC,),
-    configure=lambda sensors: {"sensor": sensors[OUTAGES_SENSOR_SPEC[0]].id},
+    sensor_specifications=outage_sensors,
+    configure=lambda sensors: {
+        "sensors": {output: sensors[name].id for output, name in OUTAGE_OUTPUTS.items()}
+    },
 )
 
 
@@ -154,7 +163,7 @@ def set_up_automation(
 @click.option(
     "--with-outages/--without-outages",
     default=False,
-    help="Also annotate the zone with outages of generation units, and import the total capacity they make unavailable.",
+    help="Also import how much generation capacity is unavailable because of planned maintenance and unplanned outages.",
 )
 @click.option(
     "--run-now/--no-run-now",

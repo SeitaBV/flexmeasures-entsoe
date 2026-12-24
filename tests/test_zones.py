@@ -210,3 +210,11 @@ def test_a_country_that_is_not_a_bidding_zone_is_refused(zone_setup, country, zo
 
     add_zone(country_code=zone)
     assert len(zone_setup.automations) == 2
+
+
+def test_every_outage_output_has_a_sensor():
+    from flexmeasures_entsoe.outages.automation import OUTPUTS
+
+    sensor_names = {name for name, *_ in zones.OUTAGES.sensor_specifications}
+    assert set(zones.OUTAGE_OUTPUTS) == set(OUTPUTS)
+    assert set(zones.OUTAGE_OUTPUTS.values()) == sensor_names
