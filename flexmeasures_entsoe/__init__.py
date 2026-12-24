@@ -54,6 +54,7 @@ entsoe_data_bp.cli.help = "ENTSO-E Data commands"
 
 from .generation import day_ahead as day_ahead_generation  # noqa: E402,F401
 from .prices import day_ahead as day_ahead_prices  # noqa: E402,F401
+from . import zones  # noqa: E402,F401
 
 # Plugin automations were introduced after the oldest supported FlexMeasures release.
 # Keep the CLI available when this plugin is installed alongside an older release.

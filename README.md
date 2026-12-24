@@ -22,6 +22,26 @@ Importing tomorrow's generation (incl. CO2 estimated content):
 Use ``--help`` to learn more usage details.
 
 
+### Setting up a zone with its automations
+
+On FlexMeasures v1.1.0 or later, one command sets up a transmission zone that keeps itself up to date:
+
+    flexmeasures entsoe add-zone --country BE
+
+This adds a public asset ("BE transmission zone") with a price sensor, and two active automations:
+one imports the day-ahead prices, the other adds the public holidays.
+Add `--with-generation` to also import the day-ahead generation forecasts and CO₂ intensity.
+Each new automation also runs once right away, unless you use `--no-run-now`.
+
+You can run the command again at any time. It only adds what is missing:
+an automation of the same type that the zone already has is left as it is, also if it's inactive.
+
+The automations need `flexmeasures jobs run-automations` to run every minute, and a worker that includes the ingestion queue.
+Use the code of the bidding zone where it differs from the country, such as `DE_LU` for German prices.
+
+The next sections describe how to create each automation yourself, for instance on another asset.
+
+
 ### Running the price import as an automation
 
 On FlexMeasures v1.1.0 or later, this plugin registers
