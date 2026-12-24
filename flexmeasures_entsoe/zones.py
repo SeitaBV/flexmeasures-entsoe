@@ -7,6 +7,7 @@ so what only later releases have is imported where it is used.
 from __future__ import annotations
 
 import importlib.util
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
@@ -61,6 +62,8 @@ class ZoneAutomation:
     sensor_specifications: tuple = ()
     # Turns those sensors, by name, into the configuration that is specific to this type
     configure: Callable[[dict[str, Sensor]], dict] = lambda sensors: {}
+    # The graphs of those sensors: the title of each, and the names of the sensors in it
+    graphs: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 # Prices for the next day are published around 13:00, and later on days with delays, so look for them more than once.
@@ -70,6 +73,7 @@ PRICES = ZoneAutomation(
     cronstr="5 13,14,16,19 * * *",
     sensor_specifications=pricing_sensors,
     configure=lambda sensors: {"sensor": sensors["Day-ahead prices"].id},
+    graphs=(("Day-ahead prices", ("Day-ahead prices",)),),
 )
 GENERATION = ZoneAutomation(
     type_id="entsoe-day-ahead-generation",
@@ -81,6 +85,13 @@ GENERATION = ZoneAutomation(
             output: sensors[name].id for output, name in GENERATION_OUTPUTS.items()
         }
     },
+    graphs=(
+        (
+            "Day-ahead generation forecasts",
+            ("Scheduled generation", "Solar", "Wind Onshore", "Wind Offshore"),
+        ),
+        ("CO₂ intensity", ("CO₂ intensity",)),
+    ),
 )
 HOLIDAYS = ZoneAutomation(
     type_id="public-holidays",
@@ -97,6 +108,45 @@ OUTAGES = ZoneAutomation(
         "sensors": {output: sensors[name].id for output, name in OUTAGE_OUTPUTS.items()}
     },
 )
+
+# In the order in which their graphs are shown
+AUTOMATIONS: tuple[ZoneAutomation, ...] = (PRICES, GENERATION, HOLIDAYS)
+
+
+def set_up_graphs(zone: Asset, created: list[ZoneAutomation]):
+    """Show the zone's sensors in graphs, without changing graphs that somebody chose.
+
+    A zone without chosen graphs gets a graph for everything it has sensors for.
+    Otherwise, only graphs for what was just created are added, so a graph that somebody removed doesn't come back.
+    """
+    from flexmeasures.data.schemas.generic_assets import SensorsToShowSchema
+
+    # An empty list means that somebody chose to have no graphs, except in releases that cannot store that none were chosen (before v1.2.0).
+    not_chosen: list | None = None if Asset.__table__.c.sensors_to_show.nullable else []
+    specs: tuple[ZoneAutomation, ...] = AUTOMATIONS
+    graphs: list = []
+    shown: set[int] = set()
+    if zone.sensors_to_show == not_chosen:
+        pass
+    elif zone.sensors_to_show:
+        specs = tuple(created)
+        graphs = deepcopy(list(zone.sensors_to_show))
+        shown = set(
+            SensorsToShowSchema.flatten(
+                SensorsToShowSchema().deserialize(deepcopy(graphs))
+            )
+        )
+    else:
+        return
+    sensor_ids = {sensor.name: sensor.id for sensor in zone.sensors}
+    new_graphs = []
+    for spec in specs:
+        for title, names in spec.graphs:
+            ids = [sensor_ids[name] for name in names if name in sensor_ids]
+            if ids and not shown.intersection(ids):
+                new_graphs.append({"title": title, "plots": [{"sensors": ids}]})
+    if new_graphs:
+        zone.sensors_to_show = graphs + new_graphs
 
 
 def set_up_automation(
@@ -142,6 +192,20 @@ def set_up_automation(
     return automation
 
 
+def check_bidding_zone(country_code: str):
+    """Refuse a code that ENTSO-E doesn't know, or that has no prices because the country has other bidding zones."""
+    try:
+        lookup_area(country_code)
+    except (KeyError, ValueError):
+        raise click.UsageError(f"ENTSO-E has no country or zone '{country_code}'.")
+
+    bidding_zones = get_bidding_zones(country_code)
+    if bidding_zones:
+        raise click.UsageError(
+            f"{country_code} is not a bidding zone. Use {' or '.join(bidding_zones)} instead."
+        )
+
+
 @entsoe_data_bp.cli.command("add-zone")
 @click.option(
     "--country",
@@ -183,7 +247,7 @@ def add_zone(
     """
     Set up a transmission zone, including the automations that keep it up to date.
 
-    This adds a public asset, located centrally in the zone, with the zone's sensors,
+    This adds a public asset, located centrally in the zone, with the zone's sensors and graphs of them,
     and active automations that import its day-ahead prices and annotate it with its public holidays.
 
     Running this again only adds what is missing. For example, use --with-generation later on to also import generation.
@@ -195,16 +259,7 @@ def add_zone(
     country_code, country_timezone = ensure_country_code_and_timezone(
         country_code, country_timezone
     )
-    try:
-        lookup_area(country_code)
-    except (KeyError, ValueError):
-        raise click.UsageError(f"ENTSO-E has no country or zone '{country_code}'.")
-
-    bidding_zones = get_bidding_zones(country_code)
-    if bidding_zones:
-        raise click.UsageError(
-            f"{country_code} is not a bidding zone. Use {' or '.join(bidding_zones)} instead."
-        )
+    check_bidding_zone(country_code)
 
     specs = [PRICES]
     if with_generation:
@@ -223,11 +278,14 @@ def add_zone(
     location = get_central_location(country_code)
     if location and zone.latitude is None and zone.longitude is None:
         zone.latitude, zone.longitude = location
-    created = [
-        automation
-        for spec in specs
-        if (automation := set_up_automation(zone, spec, country_code, country_timezone))
-    ]
+    created = []
+    created_specs = []
+    for spec in specs:
+        automation = set_up_automation(zone, spec, country_code, country_timezone)
+        if automation is not None:
+            created.append(automation)
+            created_specs.append(spec)
+    set_up_graphs(zone, created_specs)
     db.session.commit()
     for automation in created:
         click.secho(

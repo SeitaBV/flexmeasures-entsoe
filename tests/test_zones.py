@@ -11,18 +11,28 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 pytest.importorskip("flexmeasures.data.automations")
 
+from flexmeasures import Asset  # noqa: E402
 from flexmeasures.data.models import automations as automation_models  # noqa: E402
 from flexmeasures.data.services import automations as automation_services  # noqa: E402
 
 from flexmeasures_entsoe import __automation_types__, zones  # noqa: E402
 
 RUN_COMMAND = object()
+# How this release of FlexMeasures stores that nobody chose graphs
+NOT_CHOSEN: list | None = None if Asset.__table__.c.sensors_to_show.nullable else []
 
 
 @pytest.fixture
 def zone_setup(monkeypatch):
     """Record what the command creates and runs, in place of a database and a queue."""
-    zone = SimpleNamespace(id=1, name="zone", latitude=None, longitude=None)
+    zone = SimpleNamespace(
+        id=1,
+        name="zone",
+        latitude=None,
+        longitude=None,
+        sensors=[],
+        sensors_to_show=NOT_CHOSEN,
+    )
     recorded = SimpleNamespace(
         zone=zone, automations=[], sensors=[], runs=[], commits=0, timezone=None
     )
@@ -30,7 +40,11 @@ def zone_setup(monkeypatch):
     def ensure_sensors(specifications, country_code, timezone):
         names = [name for name, *_ in specifications]
         recorded.sensors += names
-        return {name: SimpleNamespace(id=100 + i) for i, name in enumerate(names)}
+        sensors = {}
+        for name in names:
+            sensors[name] = SimpleNamespace(id=100 + len(zone.sensors), name=name)
+            zone.sensors.append(sensors[name])
+        return sensors
 
     def create_automation(**kwargs):
         automation = SimpleNamespace(
@@ -218,3 +232,82 @@ def test_every_outage_output_has_a_sensor():
     sensor_names = {name for name, *_ in zones.OUTAGES.sensor_specifications}
     assert set(zones.OUTAGE_OUTPUTS) == set(OUTPUTS)
     assert set(zones.OUTAGE_OUTPUTS.values()) == sensor_names
+
+
+def graphs_of(zone) -> dict:
+    """The names of the sensors in each graph, by title."""
+    names = {sensor.id: sensor.name for sensor in zone.sensors}
+    return {
+        graph["title"]: [names[i] for plot in graph["plots"] for i in plot["sensors"]]
+        for graph in zone.sensors_to_show
+    }
+
+
+def test_the_sensors_are_shown_in_graphs(zone_setup):
+    add_zone(country_code="BE", with_generation=True)
+
+    assert graphs_of(zone_setup.zone) == {
+        "Day-ahead prices": ["Day-ahead prices"],
+        "Day-ahead generation forecasts": [
+            "Scheduled generation",
+            "Solar",
+            "Wind Onshore",
+            "Wind Offshore",
+        ],
+        "CO₂ intensity": ["CO₂ intensity"],
+    }
+
+
+def test_a_zone_set_up_before_gets_graphs_when_running_again(zone_setup):
+    add_zone(country_code="BE")
+    zone_setup.zone.sensors_to_show = NOT_CHOSEN
+
+    add_zone(country_code="BE")
+
+    assert list(graphs_of(zone_setup.zone)) == ["Day-ahead prices"]
+
+
+def test_chosen_graphs_are_kept(zone_setup):
+    """Only graphs for new automations are added, so the price graph that was removed doesn't come back."""
+    add_zone(country_code="BE")
+    chosen = {"title": "Mine", "plots": [{"sensor": 7}]}
+    zone_setup.zone.sensors_to_show = [chosen]
+
+    add_zone(country_code="BE")
+    assert zone_setup.zone.sensors_to_show == [chosen]
+
+    add_zone(country_code="BE", with_generation=True)
+    assert zone_setup.zone.sensors_to_show[0] == chosen
+    assert [graph["title"] for graph in zone_setup.zone.sensors_to_show] == [
+        "Mine",
+        "Day-ahead generation forecasts",
+        "CO₂ intensity",
+    ]
+
+
+@pytest.mark.skipif(
+    NOT_CHOSEN is not None, reason="This release cannot store a choice for no graphs"
+)
+def test_a_choice_for_no_graphs_is_kept(zone_setup):
+    zone_setup.zone.sensors_to_show = []
+
+    add_zone(country_code="BE")
+
+    assert zone_setup.zone.sensors_to_show == []
+
+
+def test_a_sensor_that_is_already_shown_gets_no_second_graph(zone_setup):
+    price_sensor = SimpleNamespace(id=100, name="Day-ahead prices")
+    zone_setup.zone.sensors.append(price_sensor)
+    zone_setup.zone.sensors_to_show = [[100, 7]]
+
+    zones.set_up_graphs(zone_setup.zone, [zones.PRICES])
+
+    assert zone_setup.zone.sensors_to_show == [[100, 7]]
+
+
+@pytest.mark.parametrize("spec", zones.AUTOMATIONS)
+def test_every_sensor_is_in_one_graph(spec):
+    shown = [name for _, names in spec.graphs for name in names]
+
+    assert sorted(shown) == sorted(name for name, *_ in spec.sensor_specifications)
