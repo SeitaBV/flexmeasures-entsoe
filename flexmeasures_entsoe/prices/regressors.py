@@ -151,6 +151,8 @@ def aggregate_outages_to_hourly_unavailable_mw(
 
     # 'created_doc_time' is the index of the ENTSO-E outages DataFrame.
     rows = outages.reset_index()
+    delivery_days = hours.normalize()  # local midnight of each hour's delivery day
+    hour_ends = hours + pd.Timedelta(hours=1)
     for _, row in rows.iterrows():
         created: pd.Timestamp = row["created_doc_time"]
         outage_start: pd.Timestamp = row["start"]
@@ -168,14 +170,10 @@ def aggregate_outages_to_hourly_unavailable_mw(
         if unavailable <= 0:
             continue
 
-        for hour_start in hours:
-            delivery_day = hour_start.normalize()  # local midnight of the delivery day
-            if created >= delivery_day:
-                # Not known before the delivery day -> would be a look-ahead leak.
-                continue
-            hour_end = hour_start + pd.Timedelta(hours=1)
-            if outage_start < hour_end and outage_end > hour_start:
-                unavailable_mw[hour_start] += unavailable
+        # An outage published on or after the delivery day was not known before it -> would be a look-ahead leak.
+        known = delivery_days > created
+        overlaps = (hours < outage_end) & (hour_ends > outage_start)
+        unavailable_mw[known & overlaps] += unavailable
     return unavailable_mw
 
 

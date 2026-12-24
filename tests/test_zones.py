@@ -169,7 +169,9 @@ def test_an_unknown_zone_is_refused_before_anything_is_created(zone_setup):
     assert zone_setup.commits == 0
 
 
-@pytest.mark.parametrize("spec", [zones.PRICES, zones.GENERATION, zones.HOLIDAYS])
+@pytest.mark.parametrize(
+    "spec", [zones.PRICES, zones.GENERATION, zones.OUTAGES, zones.HOLIDAYS]
+)
 def test_configurations_name_only_fields_that_the_automation_type_has(spec):
     handler = next(h for h in __automation_types__ if h.type_id == spec.type_id)
     names = [name for name, *_ in spec.sensor_specifications]

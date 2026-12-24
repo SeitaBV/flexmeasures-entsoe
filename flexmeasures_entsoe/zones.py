@@ -23,7 +23,7 @@ from . import entsoe_data_bp
 from .annotations.holidays import get_calendar_class
 from .generation import generation_sensors
 from .prices import pricing_sensors
-from .prices.regressors import timezone_for
+from .prices.regressors import OUTAGES_SENSOR_SPEC, timezone_for
 from .utils import (
     ensure_country_code_and_timezone,
     ensure_sensors,
@@ -78,6 +78,14 @@ HOLIDAYS = ZoneAutomation(
     type_id="public-holidays",
     name="Add public holidays",
     cronstr="0 3 1 * *",
+)
+
+OUTAGES = ZoneAutomation(
+    type_id="entsoe-outages",
+    name="Import ENTSO-E outages",
+    cronstr="35 * * * *",
+    sensor_specifications=(OUTAGES_SENSOR_SPEC,),
+    configure=lambda sensors: {"sensor": sensors[OUTAGES_SENSOR_SPEC[0]].id},
 )
 
 
@@ -143,6 +151,11 @@ def set_up_automation(
     help="Also import the day-ahead generation forecasts and the CO₂ intensity estimated from them.",
 )
 @click.option(
+    "--with-outages/--without-outages",
+    default=False,
+    help="Also annotate the zone with outages of generation units, and import the total capacity they make unavailable.",
+)
+@click.option(
     "--run-now/--no-run-now",
     default=True,
     help="Also run each new automation once now, rather than only when it is first due.",
@@ -154,6 +167,7 @@ def add_zone(
     country_code: str | None = None,
     country_timezone: str | None = None,
     with_generation: bool = False,
+    with_outages: bool = False,
     run_now: bool = True,
 ):
     """
@@ -179,6 +193,8 @@ def add_zone(
     specs = [PRICES]
     if with_generation:
         specs.append(GENERATION)
+    if with_outages:
+        specs.append(OUTAGES)
     if get_calendar_class(country_code) is not None:
         specs.append(HOLIDAYS)
     else:

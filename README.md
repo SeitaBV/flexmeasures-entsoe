@@ -30,7 +30,8 @@ On FlexMeasures v1.1.0 or later, one command sets up a transmission zone that ke
 
 This adds a public asset ("BE transmission zone") with a price sensor, and two active automations:
 one imports the day-ahead prices, the other adds the public holidays.
-Add `--with-generation` to also import the day-ahead generation forecasts and CO₂ intensity.
+Add `--with-generation` to also import the day-ahead generation forecasts and CO₂ intensity,
+and `--with-outages` to also annotate the zone with outages of generation units and import the capacity they make unavailable.
 Each new automation also runs once right away, unless you use `--no-run-now`.
 
 You can run the command again at any time. It only adds what is missing:
@@ -152,6 +153,37 @@ flexmeasures add automation \
 - Regional holidays are left out. A bidding zone gets the holidays of the country its code starts with, so `DE_LU` gets the German ones.
 
 To use the holidays in a forecast, refer to the asset in the forecaster's `annotation-regressors`.
+
+
+### Annotating outages as an automation
+
+The `entsoe-outages` automation annotates its asset with the planned maintenance and unplanned outages of generation units in the zone.
+An annotation reads, for example, "Planned maintenance: Doel 4 (Nuclear), up to 1039 MW unavailable [<ENTSO-E's ID of the outage>]".
+Create `outages-config.yml`:
+
+```yaml
+country-code: BE
+sensor: 206  # optional, to also record the total unavailable capacity (MW)
+```
+
+Then create an hourly automation on the asset to annotate:
+
+```bash
+flexmeasures add automation \
+    --asset 45 \
+    --name "Import ENTSO-E outages" \
+    --type entsoe-outages \
+    --cron "35 * * * *" \
+    --timezone Europe/Brussels \
+    --config outages-config.yml
+```
+
+- The belief time of an annotation is when ENTSO-E published it. If an outage is extended, shortened or otherwise changed, or is cancelled or withdrawn,
+  that is added as a new annotation with a later belief time, and the earlier one stays. The ID in brackets tells which annotations are about the same outage.
+- FlexMeasures charts show all of these, so also what no longer holds.
+- Each run looks at outages from a week ago until 30 days ahead (parameters `days-back` and `days-ahead`). A change that moves an outage entirely out of that period isn't noticed.
+- New outages of less than 100 MW are left out (parameter `min-unavailable-mw`), but they do count in the sensor data.
+- Each run updates the sensor from tomorrow on, so what it holds for a day is what was known before that day.
 
 
 ### Importing extra regressors for price forecasting

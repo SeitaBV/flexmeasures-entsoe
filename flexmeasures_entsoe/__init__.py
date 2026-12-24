@@ -64,6 +64,7 @@ except ImportError:
     pass
 else:
     from .annotations.holidays import HolidayAnnotator  # noqa: E402
+    from .annotations.outages import EntsoeOutageAnnotator  # noqa: E402
     from .generation.automation import EntsoeDayAheadGenerationImporter  # noqa: E402
     from .prices.automation import EntsoeDayAheadPriceImporter  # noqa: E402
 
@@ -88,5 +89,12 @@ else:
             generator_class=HolidayAnnotator,
             queue="ingestion",
             result_noun="holiday update",
+        ),
+        AutomationHandler(
+            type_id="entsoe-outages",
+            display_name="ENTSO-E outages",
+            generator_class=EntsoeOutageAnnotator,
+            queue="ingestion",
+            result_noun="outage update",
         ),
     ]
