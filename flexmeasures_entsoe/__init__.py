@@ -9,6 +9,9 @@ DEFAULT_COUNTRY_CODE = "NL"
 DEFAULT_COUNTRY_TIMEZONE = "Europe/Amsterdam"  # This is what we receive, even if ENTSO-E documents Europe/Brussels
 DEFAULT_DATA_SOURCE_NAME = "ENTSO-E"
 DEFAULT_DERIVED_DATA_SOURCE = "FlexMeasures ENTSO-E"
+DEFAULT_MAX_RETRIES = 5
+DEFAULT_BACKOFF_FACTOR = 2  # seconds
+DEFAULT_TIMEOUT = 60  # seconds
 
 try:
     from ._version import __version__
@@ -46,6 +49,21 @@ __settings__ = {
         level="info",
         message_if_missing=f"'{DEFAULT_DATA_SOURCE_NAME}' will be used as a default.",
     ),
+    "ENTSOE_MAX_RETRIES": dict(
+        description="Number of times to retry a failing request to ENTSO-E (connection errors, timeouts, HTTP 429 and 5xx).",
+        level="debug",
+        message_if_missing=f"{DEFAULT_MAX_RETRIES} will be used as a default.",
+    ),
+    "ENTSOE_BACKOFF_FACTOR": dict(
+        description="Backoff factor (in seconds) for the exponentially growing wait between retries.",
+        level="debug",
+        message_if_missing=f"{DEFAULT_BACKOFF_FACTOR} will be used as a default.",
+    ),
+    "ENTSOE_TIMEOUT": dict(
+        description="Timeout (in whole seconds) for a request to ENTSO-E.",
+        level="debug",
+        message_if_missing=f"{DEFAULT_TIMEOUT} will be used as a default.",
+    ),
 }
 
 entsoe_data_bp = Blueprint("entsoe", __name__, cli_group="entsoe")
@@ -54,6 +72,9 @@ entsoe_data_bp.cli.help = "ENTSO-E Data commands"
 
 from .generation import day_ahead as day_ahead_generation  # noqa: E402,F401
 from .prices import day_ahead as day_ahead_prices  # noqa: E402,F401
+from .utils import install_token_redacting_log_filters  # noqa: E402
+
+install_token_redacting_log_filters()
 
 # Plugin automations were introduced after the oldest supported FlexMeasures release.
 # Keep the CLI available when this plugin is installed alongside an older release.

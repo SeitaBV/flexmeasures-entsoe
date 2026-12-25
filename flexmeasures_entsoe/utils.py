@@ -1,8 +1,7 @@
 import contextlib
 from typing import Dict, Optional, Tuple, Union
 from datetime import datetime, time, timedelta
-from logging import Logger, getLogger
-import re
+from logging import Filter, Logger, LogRecord, getLogger
 
 from entsoe import EntsoePandasClient
 from flask import current_app, has_app_context
@@ -10,12 +9,14 @@ from packaging import version
 from pandas.tseries.frequencies import to_offset
 from pandas.tseries.offsets import BaseOffset
 import numpy as np
-from sqlalchemy import func
+from requests.adapters import HTTPAdapter
+from sqlalchemy import distinct, func
+from urllib3.util.retry import Retry
 import pandas as pd
 import click
 import pytz
-import entsoe
 import requests
+import entsoe
 
 from flexmeasures.data.utils import get_data_source, save_to_db
 from flexmeasures import (
@@ -26,6 +27,7 @@ from flexmeasures import (
     __version__ as flexmeasures_version,
 )
 from flexmeasures.data import db
+from flexmeasures.data.models.time_series import TimedBelief
 from flexmeasures.utils.time_utils import server_now
 from timely_beliefs import BeliefsDataFrame
 from flexmeasures.cli.utils import MsgStyle
@@ -34,7 +36,17 @@ from . import (
     DEFAULT_DERIVED_DATA_SOURCE,
     DEFAULT_COUNTRY_CODE,
     DEFAULT_COUNTRY_TIMEZONE,
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_BACKOFF_FACTOR,
+    DEFAULT_TIMEOUT,
 )  # noqa: E402
+
+# Temporary problems on ENTSO-E's side (not e.g. the 400 it answers "no matching data" with)
+RETRY_STATUS_CODES = (429, 500, 502, 503, 504)
+
+# ENTSO-E's rate limit can block a client for about 10 minutes; we wait at most this long (in seconds).
+MAX_RETRY_AFTER = 120
+
 
 FM_SUPPORTS_ACCOUNT_LINKED_SOURCES = version.parse(
     flexmeasures_version
@@ -248,13 +260,41 @@ def ensure_country_code_and_timezone(
 
 REDACTED = "***"
 
+LOGGERS_SHOWING_URLS = ("urllib3.connectionpool", "urllib3.util.retry", "entsoe.entsoe")
 
-def redact_token(text: str, token: str | None) -> str:
-    """Replace the ENTSO-E token in a text, both as the securityToken query parameter and wherever else it appears."""
-    text = re.sub(r"(securityToken=)[^&\s'\"]+", rf"\g<1>{REDACTED}", text)
-    if token:
-        text = text.replace(token, REDACTED)
-    return text
+
+def redact_token(text: str, token: str) -> str:
+    """Replace the ENTSO-E token in a text, wherever it appears (in a URL, in logged request parameters, ...).
+
+    The token itself is matched, rather than the forms it is sent in, so no form is missed.
+    """
+    if not token:
+        return text
+    return text.replace(token, REDACTED)
+
+
+class RedactTokenFilter(Filter):
+    """Replaces the tokens it knows of in log messages. Each TokenRedactingEntsoePandasClient adds its own."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tokens: set[str] = set()
+
+    def filter(self, record: LogRecord) -> bool:
+        message = record.getMessage()
+        for token in self.tokens:
+            message = redact_token(message, token)
+        record.msg, record.args = message, None
+        return True
+
+
+TOKEN_REDACTING_LOG_FILTER = RedactTokenFilter()
+
+
+def install_token_redacting_log_filters():
+    """Keep the token out of the log messages of urllib3 (e.g. its retry warnings) and entsoe-py, which show the request URL or parameters."""
+    for logger_name in LOGGERS_SHOWING_URLS:
+        getLogger(logger_name).addFilter(TOKEN_REDACTING_LOG_FILTER)
 
 
 class TokenRedactingEntsoePandasClient(EntsoePandasClient):
@@ -265,7 +305,12 @@ class TokenRedactingEntsoePandasClient(EntsoePandasClient):
     Those messages end up in logs, in the error an automation run records (shown to whoever may read the automation, and in monitoring digests),
     and in the job's stored traceback.
     So a failed request is raised again as the same kind of error, with the token replaced, and without the original error (or its response) attached.
+    The token is also replaced in the log messages of urllib3 and entsoe-py (see install_token_redacting_log_filters).
     """
+
+    def __init__(self, api_key: str, **kwargs):
+        super().__init__(api_key=api_key, **kwargs)
+        TOKEN_REDACTING_LOG_FILTER.tokens.add(api_key)
 
     def _base_request(
         self, params: dict, start: pd.Timestamp, end: pd.Timestamp
@@ -277,10 +322,90 @@ class TokenRedactingEntsoePandasClient(EntsoePandasClient):
         raise redacted from None
 
 
+class CappedRetry(Retry):
+    """Retry that waits at most MAX_RETRY_AFTER seconds, even if a Retry-After header asks for longer."""
+
+    def get_retry_after(self, response) -> float | None:
+        retry_after = super().get_retry_after(response)
+        if retry_after is None:
+            return None
+        return min(retry_after, MAX_RETRY_AFTER)
+
+
+def create_http_session(max_retries: int, backoff_factor: float) -> requests.Session:
+    """
+    Create a session that retries connection errors, timeouts and RETRY_STATUS_CODES,
+    with exponential backoff (or as long as a Retry-After header asks, up to MAX_RETRY_AFTER).
+    Once retries run out, the last error response is returned rather than raised,
+    so entsoe-py can still parse ENTSO-E's error message from it.
+    """
+    retry = CappedRetry(
+        total=max_retries,
+        backoff_factor=backoff_factor,
+        status_forcelist=RETRY_STATUS_CODES,
+        allowed_methods=frozenset({"GET"}),
+        respect_retry_after_header=True,
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session = requests.Session()
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
 def create_entsoe_client() -> EntsoePandasClient:
     auth_token = get_auth_token_from_config_and_set_server_url()
-    client = TokenRedactingEntsoePandasClient(api_key=auth_token)
+    config = current_app.config
+    session = create_http_session(
+        max_retries=int(config.get("ENTSOE_MAX_RETRIES", DEFAULT_MAX_RETRIES)),
+        backoff_factor=float(
+            config.get("ENTSOE_BACKOFF_FACTOR", DEFAULT_BACKOFF_FACTOR)
+        ),
+    )
+    client = TokenRedactingEntsoePandasClient(
+        api_key=auth_token,
+        session=session,
+        # Our session already retries (with backoff), so switch off entsoe-py's own
+        # fixed-delay retry, which would otherwise multiply the number of attempts.
+        retry_count=1,
+        retry_delay=0,
+        timeout=int(config.get("ENTSOE_TIMEOUT", DEFAULT_TIMEOUT)),
+    )
     return client
+
+
+def expected_event_count(
+    event_resolution: timedelta, from_time: pd.Timestamp, until_time: pd.Timestamp
+) -> int:
+    """Number of events of the given resolution between from_time and until_time (so 92 quarter-hours on a 23-hour day)."""
+    return int((until_time - from_time) / event_resolution)
+
+
+def has_complete_data(
+    sensor: Sensor,
+    source: Source,
+    from_time: pd.Timestamp,
+    until_time: pd.Timestamp,
+) -> bool:
+    """
+    Check whether the source has already saved data for every event between from_time and until_time.
+
+    Only the given source counts, as e.g. price forecasts are often saved on the same sensor.
+    """
+    saved_periods = (
+        db.session.query(func.count(distinct(TimedBelief.event_start)))
+        .filter(
+            TimedBelief.sensor_id == sensor.id,
+            TimedBelief.source_id == source.id,
+            TimedBelief.event_start >= from_time,
+            TimedBelief.event_start < until_time,
+        )
+        .scalar()
+    )
+    return saved_periods >= expected_event_count(
+        sensor.event_resolution, from_time, until_time
+    )
 
 
 def abort_if_data_empty(data: Union[pd.DataFrame, pd.Series]):
