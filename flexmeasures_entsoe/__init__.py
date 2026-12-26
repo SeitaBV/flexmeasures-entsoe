@@ -54,6 +54,7 @@ entsoe_data_bp.cli.help = "ENTSO-E Data commands"
 
 from .generation import day_ahead as day_ahead_generation  # noqa: E402,F401
 from .prices import day_ahead as day_ahead_prices  # noqa: E402,F401
+from . import zones  # noqa: E402,F401
 
 # Plugin automations were introduced after the oldest supported FlexMeasures release.
 # Keep the CLI available when this plugin is installed alongside an older release.
@@ -62,7 +63,9 @@ try:
 except ImportError:
     pass
 else:
+    from .annotations.holidays import HolidayAnnotator  # noqa: E402
     from .generation.automation import EntsoeDayAheadGenerationImporter  # noqa: E402
+    from .outages.automation import EntsoeOutagesImporter  # noqa: E402
     from .prices.automation import EntsoeDayAheadPriceImporter  # noqa: E402
 
     __automation_types__ = [
@@ -79,5 +82,19 @@ else:
             generator_class=EntsoeDayAheadGenerationImporter,
             queue="ingestion",
             result_noun="generation import",
+        ),
+        AutomationHandler(
+            type_id="public-holidays",
+            display_name="Public holidays",
+            generator_class=HolidayAnnotator,
+            queue="ingestion",
+            result_noun="holiday update",
+        ),
+        AutomationHandler(
+            type_id="entsoe-outages",
+            display_name="ENTSO-E outages",
+            generator_class=EntsoeOutagesImporter,
+            queue="ingestion",
+            result_noun="outage import",
         ),
     ]
