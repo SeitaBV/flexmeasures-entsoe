@@ -16,6 +16,7 @@ from ..utils import (
     ensure_country_code_and_timezone,
     entsoe_series_to_beliefs,
     get_job_creation_time,
+    get_or_create_entsoe_account,
     parse_from_and_to_dates,
     resample_if_needed,
     spread_over_periods,
@@ -96,6 +97,13 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
             "ENTSOE_DATA_SOURCE_NAME", DEFAULT_DATA_SOURCE_NAME
         )
         return source_info
+
+    def get_provider_account(self):
+        """Have the source belong to the ENTSO-E account, as the CLI import's does, when the asset is public.
+
+        FlexMeasures asks for this from v1.3.0 on, and only when no organisation owns the asset.
+        """
+        return get_or_create_entsoe_account()
 
     @property
     def output_sensors(self) -> list:

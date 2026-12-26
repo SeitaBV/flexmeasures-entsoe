@@ -380,3 +380,16 @@ def test_automation_source_is_named_like_the_cli_source():
     assert source_info["source"] == "ENTSO-E"
     assert source_info["model"] == "EntsoeDayAheadGenerationImporter"
     assert source_info["source_type"] == "market"
+
+
+def test_automation_source_belongs_to_the_entsoe_account_on_public_assets(monkeypatch):
+    """The automation names the same account as the CLI import, for FlexMeasures to use when no organisation owns the asset."""
+    account = object()
+    monkeypatch.setattr(
+        automation_module, "get_or_create_entsoe_account", lambda: account
+    )
+
+    assert (
+        object.__new__(EntsoeDayAheadGenerationImporter).get_provider_account()
+        is account
+    )

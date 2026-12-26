@@ -5,6 +5,8 @@ around 2025-10-01 (hourly before, 15-minute after).
 ``flexmeasures`` must be importable for these; if it is not installed, the module is skipped.
 """
 
+import warnings
+
 import numpy as np
 import pandas as pd
 from flask import Flask
@@ -152,3 +154,25 @@ def test_only_two_hour_and_one_hour_spacings_are_not_mixed():
     s = pd.Series(np.arange(1, len(index) + 1, dtype=float), index=index)
     out = resample_if_needed(s, FakeSensor("price", HOUR))
     pd.testing.assert_series_equal(out, s)
+
+
+@pytest.mark.parametrize("freq", ["15min", "1h"])
+@pytest.mark.parametrize("sensor_resolution", [QUARTER, HOUR])
+def test_regular_series_resamples_without_pandas_deprecation_warnings(
+    freq, sensor_resolution
+):
+    """Inferring the frequency of regular data raises no pandas deprecation warning.
+
+    pandas 3.1 warns that ``pd.infer_freq`` will return an offset instead of a string,
+    which pandas 4 is to make the only behaviour.
+    """
+    s = make_series(("2025-06-02 00:00", "2025-06-02 23:45", freq))
+    pandas_deprecations = getattr(pd.errors, "PandasDeprecationWarning", FutureWarning)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        warnings.simplefilter("error", pandas_deprecations)
+        out = resample_if_needed(s, FakeSensor("price", sensor_resolution))
+    assert (out.index.to_series().diff().dropna() == sensor_resolution).all()
+    assert out.index[0] == s.index[0]
+    last_hour = pd.Timestamp("2025-06-02 23:00", tz=TZ)
+    assert out.index[-1] == last_hour + HOUR - sensor_resolution
