@@ -284,11 +284,12 @@ def test_ensure_data_source_passes_entsoe_account_when_supported(monkeypatch):
     app = Flask(__name__)
     captured_kwargs = {}
 
-    def fake_get_or_create_source(source, source_type, account, flush):
+    def fake_get_or_create_source(source, source_type, model, account, flush):
         captured_kwargs.update(
             dict(
                 source=source,
                 source_type=source_type,
+                model=model,
                 account=account,
                 flush=flush,
             )
@@ -316,6 +317,8 @@ def test_ensure_data_source_passes_entsoe_account_when_supported(monkeypatch):
     assert data_source.type == "market"
     assert captured_kwargs["source"] == DEFAULT_DATA_SOURCE_NAME
     assert captured_kwargs["account"].name == DEFAULT_DATA_SOURCE_NAME
+    # An empty model keeps the CLI off the source of an automation, which has one.
+    assert captured_kwargs["model"] == ""
 
 
 @pytest.mark.skipif(
@@ -331,11 +334,12 @@ def test_ensure_data_source_for_derived_data_passes_entsoe_account_when_supporte
     app = Flask(__name__)
     captured_kwargs = {}
 
-    def fake_get_or_create_source(source, source_type, account, flush):
+    def fake_get_or_create_source(source, source_type, model, account, flush):
         captured_kwargs.update(
             dict(
                 source=source,
                 source_type=source_type,
+                model=model,
                 account=account,
                 flush=flush,
             )
@@ -363,6 +367,8 @@ def test_ensure_data_source_for_derived_data_passes_entsoe_account_when_supporte
     assert data_source.type == "forecasting script"
     assert captured_kwargs["source"] == DEFAULT_DERIVED_DATA_SOURCE
     assert captured_kwargs["account"].name == DEFAULT_DATA_SOURCE_NAME
+    # An empty model keeps the CLI off the source of an automation, which has one.
+    assert captured_kwargs["model"] == ""
 
 
 @pytest.mark.skipif(

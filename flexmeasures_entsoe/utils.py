@@ -49,7 +49,7 @@ def _find_existing_source(source_name: str, source_type: str) -> Optional[Source
     """Find the oldest source the CLI import records under.
 
     Sources with a model belong to a data generator, such as the day-ahead price automation's,
-    which shares the ENTSO-E name but records under the organisation owning its asset,
+    which shares the ENTSO-E name but has a configuration, and records under the organisation owning its asset if there is one,
     so the CLI leaves them out.
     """
     return (
@@ -112,6 +112,8 @@ def _ensure_entsoe_source(
     source_kwargs = dict(
         source=source_name,
         source_type=source_type,
+        # Without this, the source of an automation could be found, as it can have the same name, type and account.
+        model="",
         flush=False,
     )
     if entsoe_account is not None:

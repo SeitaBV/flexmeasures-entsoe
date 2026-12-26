@@ -87,6 +87,13 @@ that includes the ingestion queue must be running:
 flexmeasures jobs run-worker --queue ingestion
 ```
 
+The automation records under its own ENTSO-E source. That source belongs to the organisation owning the asset.
+On a public asset, it belongs to the ENTSO-E account, as the source of the CLI import does, so filtering by that
+account finds both (from FlexMeasures v1.3.0 on; before, it belongs to no organisation).
+Automation sources made without an organisation keep none. Set the ENTSO-E account on them when upgrading;
+otherwise, giving their automation a new configuration, or creating it again, makes a new source with a new ID.
+The generation import below works the same way.
+
 The automation currently imports the day-ahead price series only. The CLI remains the
 way to import optional regressors and neighboring-country series.
 
@@ -343,12 +350,13 @@ Note, however, that ENTSO-E usually does not seem to make the latest data availa
 
 ## Supported FlexMeasures versions
 
-This plugin targets two distinct FlexMeasures capability tiers:
+This plugin targets these FlexMeasures capability tiers:
 
 | FlexMeasures version | Behavior |
 |---|---|
 | `< 0.32` | Uses the legacy `get_data_source` factory; no account is linked to the ENTSO-E source. |
 | `>= 0.32` | Uses the account-linked source API (`get_or_create_source` with an `Account`). |
+| `>= 1.3` | Also links the sources of automations on public assets to the ENTSO-E account. |
 
 This package supports Python 3.10 through 3.12, following the Python support policy of the currently supported FlexMeasures releases.
 

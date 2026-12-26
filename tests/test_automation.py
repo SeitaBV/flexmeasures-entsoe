@@ -207,3 +207,13 @@ def test_a_zone_without_prices_is_named_in_the_error(monkeypatch, zone, hint):
 
     assert ("not a bidding zone" in str(exc.value)) == (hint is not None)
     assert hint is None or hint in str(exc.value)
+
+
+def test_automation_source_belongs_to_the_entsoe_account_on_public_assets(monkeypatch):
+    """The automation names the same account as the CLI import, for FlexMeasures to use when no organisation owns the asset."""
+    account = object()
+    monkeypatch.setattr(
+        automation_module, "get_or_create_entsoe_account", lambda: account
+    )
+
+    assert object.__new__(EntsoeDayAheadPriceImporter).get_provider_account() is account
