@@ -42,6 +42,9 @@ WIND_SOLAR_SENSOR_SPECS = (
 RESIDUAL_LOAD_SENSOR_SPEC = ("Residual load", "MW", timedelta(hours=1), False)
 OUTAGES_SENSOR_SPEC = ("Generation outages", "MW", timedelta(hours=1), True)
 
+# What identifies a generation unit in ENTSO-E's outages: the ID of its plant and its own name.
+UNIT_COLUMNS = ["production_resource_id", "production_resource_psr_name"]
+
 # The three green columns we subtract from the load forecast to obtain residual load.
 GREEN_COLUMNS = ("Solar", "Wind Offshore", "Wind Onshore")
 
@@ -118,12 +121,14 @@ def aggregate_outages_to_hourly_unavailable_mw(
     ``outages`` is the DataFrame returned by
     ``EntsoePandasClient.query_unavailability_of_generation_units``: it is indexed by the
     outage's publication time (``created_doc_time``) and has (at least) the columns
-    ``nominal_power``, ``start``, ``end`` and ``avail_qty``. Each row describes one
-    available-period of an outage; the unavailable capacity during that period is
+    ``nominal_power``, ``start``, ``end`` and ``avail_qty``, as well as the columns that
+    identify the unit (see ``UNIT_COLUMNS``). Each row describes one available-period of an outage; the unavailable capacity during that period is
     ``nominal_power − avail_qty`` MW.
 
     For every target hour in ``[from_time, until_time)`` we sum the unavailable capacity
-    of every outage period that overlaps that hour.
+    of every unit that has an outage period overlapping that hour. ENTSO-E often has several
+    outages of one unit at the same time (such as an unplanned outage during planned
+    maintenance), so a unit counts once, with the largest unavailable capacity among them.
 
     Knowledge-horizon correctness (IMPORTANT, avoids a look-ahead leak)
     ------------------------------------------------------------------
@@ -151,31 +156,34 @@ def aggregate_outages_to_hourly_unavailable_mw(
 
     # 'created_doc_time' is the index of the ENTSO-E outages DataFrame.
     rows = outages.reset_index()
-    for _, row in rows.iterrows():
-        created: pd.Timestamp = row["created_doc_time"]
-        outage_start: pd.Timestamp = row["start"]
-        outage_end: pd.Timestamp = row["end"]
-        nominal_power = row["nominal_power"]
-        avail_qty = row["avail_qty"]
+    delivery_days = hours.normalize()  # local midnight of each hour's delivery day
+    hour_ends = hours + pd.Timedelta(hours=1)
+    for _, unit_rows in rows.groupby(UNIT_COLUMNS, dropna=False):
+        unit_unavailable_mw = pd.Series(0.0, index=hours)
+        for _, row in unit_rows.iterrows():
+            created: pd.Timestamp = row["created_doc_time"]
+            outage_start: pd.Timestamp = row["start"]
+            outage_end: pd.Timestamp = row["end"]
+            nominal_power = row["nominal_power"]
+            avail_qty = row["avail_qty"]
 
-        if pd.isna(nominal_power):
-            # Without a nominal power we cannot quantify the outage.
-            continue
-        if pd.isna(avail_qty):
-            # A void available quantity means the unit is fully unavailable.
-            avail_qty = 0.0
-        unavailable = float(nominal_power) - float(avail_qty)
-        if unavailable <= 0:
-            continue
-
-        for hour_start in hours:
-            delivery_day = hour_start.normalize()  # local midnight of the delivery day
-            if created >= delivery_day:
-                # Not known before the delivery day -> would be a look-ahead leak.
+            if pd.isna(nominal_power):
+                # Without a nominal power we cannot quantify the outage.
                 continue
-            hour_end = hour_start + pd.Timedelta(hours=1)
-            if outage_start < hour_end and outage_end > hour_start:
-                unavailable_mw[hour_start] += unavailable
+            if pd.isna(avail_qty):
+                # A void available quantity means the unit is fully unavailable.
+                avail_qty = 0.0
+            unavailable = float(nominal_power) - float(avail_qty)
+            if unavailable <= 0:
+                continue
+
+            # An outage published on or after the delivery day was not known before it -> would be a look-ahead leak.
+            known = delivery_days > created
+            overlaps = (hours < outage_end) & (hour_ends > outage_start)
+            unit_unavailable_mw = unit_unavailable_mw.mask(
+                known & overlaps, unit_unavailable_mw.clip(lower=unavailable)
+            )
+        unavailable_mw += unit_unavailable_mw
     return unavailable_mw
 
 

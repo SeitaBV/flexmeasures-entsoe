@@ -22,6 +22,30 @@ Importing tomorrow's generation (incl. CO2 estimated content):
 Use ``--help`` to learn more usage details.
 
 
+### Setting up a zone with its automations
+
+On FlexMeasures v1.1.0 or later, one command sets up a transmission zone that keeps itself up to date:
+
+    flexmeasures entsoe add-zone --country BE
+
+This adds a public asset ("BE transmission zone"), located centrally in the zone, with a price sensor, and two active automations:
+one imports the day-ahead prices, the other adds the public holidays.
+Add `--with-generation` to also import the day-ahead generation forecasts and CO₂ intensity,
+and `--with-outages` to also import how much generation capacity is unavailable because of outages.
+Each new automation also runs once right away, unless you use `--no-run-now`.
+
+You can run the command again at any time. It only adds what is missing:
+an automation of the same type that the zone already has is left as it is, also if it's inactive.
+It also sets up the graphs on the asset's graphs page. If you changed those, your graphs stay as they are, and only graphs for newly added automations are put below them.
+
+The automations need `flexmeasures jobs run-automations` to run every minute, and a worker that includes the ingestion queue.
+Use the code of the bidding zone where it differs from the country, such as `DE_LU` for German prices, or `IT_NORD` for those in the north of Italy.
+For the code of a country with other bidding zones, such as `IT`, the command adds nothing and lists the zones to use.
+The location comes from the zone outlines in `entsoe-py`. Where it has none, such as for `GB`, or if the asset already has a location, none is set.
+
+The next sections describe how to create each automation yourself, for instance on another asset.
+
+
 ### Running the price import as an automation
 
 On FlexMeasures v1.1.0 or later, this plugin registers
@@ -110,6 +134,69 @@ The automation records all its series under one source, so the CO₂ intensity i
 (`ENTSOE_DERIVED_DATA_SOURCE`, `FlexMeasures ENTSO-E` by default), as the CLI does.
 
 
+### Annotating public holidays as an automation
+
+Public holidays help forecasting, but someone has to add them every year.
+The `public-holidays` automation does that: it annotates its asset with the national public holidays of this year and the next.
+ENTSO-E doesn't publish holidays, so they are computed by the `workalendar` package, which FlexMeasures already uses.
+No token is needed. Create `holidays-config.yml`:
+
+```yaml
+country-code: BE
+```
+
+Then create a monthly automation on the asset to annotate, such as the transmission zone:
+
+```bash
+flexmeasures add automation \
+    --asset 45 \
+    --name "Add public holidays" \
+    --type public-holidays \
+    --cron "0 3 1 * *" \
+    --timezone Europe/Brussels \
+    --config holidays-config.yml
+```
+
+- Each run only adds holidays that are missing, also if the others came from `flexmeasures add holidays`. It never changes or removes any.
+- Set the parameter `years-ahead` (1 by default) to look further ahead.
+- The timezone is that of the country, unless you set `country-timezone` in the configuration.
+- Regional holidays are left out. A bidding zone gets the holidays of the country its code starts with, so `DE_LU` gets the German ones.
+
+To use the holidays in a forecast, refer to the asset in the forecaster's `annotation-regressors`.
+
+
+### Running the outage import as an automation
+
+The `entsoe-outages` automation imports how much generation capacity (MW) is unavailable per hour, from tomorrow until 30 days ahead:
+in total, because of planned maintenance, and because of unplanned outages. Create `entsoe-outages-config.yml`, naming at least one of the sensors:
+
+```yaml
+sensors:
+  total: 206
+  planned: 207
+  unplanned: 208
+country-code: BE
+country-timezone: Europe/Brussels
+```
+
+Then create an hourly automation on the asset that owns these sensors:
+
+```bash
+flexmeasures add automation \
+    --asset 45 \
+    --name "Import ENTSO-E outages" \
+    --type entsoe-outages \
+    --cron "35 * * * *" \
+    --timezone Europe/Brussels \
+    --config entsoe-outages-config.yml
+```
+
+- Each run records what changed, with the time of the run as belief time. For example, if an outage is extended or withdrawn, only the hours it affects get new values.
+- A unit with several outages at the same time counts once, with the largest of them. If these are of both kinds, it counts in both, so the two can add up to more than the total.
+- Planned maintenance is known well ahead, but most unplanned outages are not, so expect the total for later days to go up.
+- Set the parameter `days-ahead` (30 by default) to look further ahead.
+
+
 ### Importing extra regressors for price forecasting
 
 Research on the Dutch (NL) day-ahead market established that ENTSO-E day-ahead *fundamentals* dramatically improve day-ahead **price** forecasting, especially for hard cases (public holidays and the solar-driven midday price collapse):
@@ -148,7 +235,7 @@ Notes:
 - `--include-residual-load` implies fetching both the load forecast and the wind & solar forecast (it needs them to derive residual load), but it only *saves* those series if their own flag is also set.
 - `--include-all` composes with the individual flags — setting it simply forces everything on.
 - Each single-sensor regressor can be pointed at a specific existing sensor with `--load-forecast-sensor`, `--residual-load-sensor` and `--outages-sensor` (by sensor ID). Otherwise a sensibly-named sensor is created/looked up automatically.
-- **Generation outages and the day-ahead knowledge horizon.** For each target hour we sum the unavailable capacity (`nominal_power − avail_qty`) of every outage overlapping that hour, but *only* if the outage was **published (`created_doc_time`) before that hour's delivery day** (local midnight). Day-ahead prices are set with only the information known before the delivery day, so counting an outage announced on or after the delivery day would leak look-ahead information into the regressor. The publication time is checked per target hour, so a multi-day range aggregates correctly without leaking.
+- **Generation outages and the day-ahead knowledge horizon.** For each target hour we sum the unavailable capacity (`nominal_power − avail_qty`) of every outage overlapping that hour, but *only* if the outage was **published (`created_doc_time`) before that hour's delivery day** (local midnight). Day-ahead prices are set with only the information known before the delivery day, so counting an outage announced on or after the delivery day would leak look-ahead information into the regressor. A unit with several outages at the same time counts once, with the largest of them. The publication time is checked per target hour, so a multi-day range aggregates correctly without leaking.
 
 #### Importing neighbours' regressors
 

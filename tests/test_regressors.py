@@ -138,8 +138,11 @@ def test_green_column_returns_none_when_column_absent():
 # ---------------------------------------------------------------------------
 
 
-def _outages_df(rows) -> pd.DataFrame:
-    """Build an outages DataFrame shaped like entsoe-py's, indexed by created_doc_time."""
+def _outages_df(rows, units=None) -> pd.DataFrame:
+    """Build an outages DataFrame shaped like entsoe-py's, indexed by created_doc_time.
+
+    Each row is about a unit of its own, unless the names of the units are given.
+    """
     df = pd.DataFrame(
         rows,
         columns=[
@@ -150,6 +153,8 @@ def _outages_df(rows) -> pd.DataFrame:
             "avail_qty",
         ],
     )
+    df["production_resource_id"] = "plant"
+    df["production_resource_psr_name"] = units or [f"unit {i}" for i in df.index]
     return df.set_index("created_doc_time")
 
 
@@ -292,6 +297,25 @@ def test_outage_multiple_overlapping_outages_are_summed():
     assert result[_ts("2025-06-02 10:00")] == pytest.approx(800.0)
     assert result[_ts("2025-06-02 11:00")] == pytest.approx(800.0)
     assert result[_ts("2025-06-02 12:00")] == pytest.approx(500.0)
+
+
+def test_overlapping_outages_of_one_unit_count_once():
+    """An unplanned outage during planned maintenance doesn't take out the same capacity twice."""
+    published, day = _ts("2025-06-01 09:00"), _ts("2025-06-02 00:00")
+    outages = _outages_df(
+        [
+            (published, 500.0, day, day + pd.Timedelta(hours=2), 200.0),
+            (published, 500.0, day, day + pd.Timedelta(hours=1), 0.0),
+            (published, 100.0, day, day + pd.Timedelta(hours=3), 0.0),
+        ],
+        units=["A", "A", "B"],
+    )
+
+    result = regressors.aggregate_outages_to_hourly_unavailable_mw(
+        outages, day, day + pd.Timedelta(hours=4)
+    )
+
+    assert result.tolist() == [600.0, 400.0, 100.0, 0.0]
 
 
 def test_outage_empty_frame_returns_zero_series():
