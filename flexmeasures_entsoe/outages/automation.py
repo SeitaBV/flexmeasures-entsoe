@@ -18,6 +18,7 @@ from ..prices.regressors import aggregate_outages_to_hourly_unavailable_mw
 from ..utils import (
     create_entsoe_client,
     ensure_country_code_and_timezone,
+    get_or_create_entsoe_account,
     resample_if_needed,
     start_import_log,
 )
@@ -107,6 +108,13 @@ class EntsoeOutagesImporter(DataGenerator):
             "ENTSOE_DATA_SOURCE_NAME", DEFAULT_DATA_SOURCE_NAME
         )
         return source_info
+
+    def get_provider_account(self):
+        """Have the source belong to the ENTSO-E account, as the CLI import's does, when the asset is public.
+
+        FlexMeasures asks for this from v1.3.0 on, and only when no organisation owns the asset.
+        """
+        return get_or_create_entsoe_account()
 
     @property
     def output_sensors(self) -> list:

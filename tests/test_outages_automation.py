@@ -83,6 +83,14 @@ def test_registration():
     assert handler.queue == "ingestion"
 
 
+def test_the_source_belongs_to_the_entsoe_account(monkeypatch):
+    """Like the sources of the other automations that import from ENTSO-E."""
+    account = object()
+    monkeypatch.setattr(module, "get_or_create_entsoe_account", lambda: account)
+
+    assert object.__new__(EntsoeOutagesImporter).get_provider_account() is account
+
+
 def test_the_capacity_is_summed_by_kind_and_in_total(run):
     """Unit A has an outage of both kinds on the second day, which counts once in the total."""
     unavailable_mw = run(
