@@ -26,6 +26,7 @@ from ..utils import (
     save_entsoe_series,
     abort_if_data_empty,
     abort_if_data_incomplete,
+    counted_resolution,
     drop_data_at_or_after,
     resample_if_needed,
     start_import_log,
@@ -241,7 +242,7 @@ def import_day_ahead_prices(
     abort_if_data_empty(prices)
     if fail_on_incomplete_data:
         abort_if_data_incomplete(
-            prices, from_time, until_time, pricing_sensor.event_resolution
+            prices, from_time, until_time, counted_resolution(pricing_sensor)
         )
     prices = resample_if_needed(prices, pricing_sensor)
     log.debug("Prices: \n%s" % prices)

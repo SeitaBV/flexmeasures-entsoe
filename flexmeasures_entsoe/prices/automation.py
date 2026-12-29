@@ -12,6 +12,7 @@ from .. import DEFAULT_DATA_SOURCE_NAME
 from ..geography import get_bidding_zones
 from ..utils import (
     count_covered_periods,
+    counted_resolution,
     create_entsoe_client,
     drop_data_at_or_after,
     ensure_country_code_and_timezone,
@@ -119,12 +120,9 @@ class EntsoeDayAheadPriceImporter(DataGenerator):
                 "ENTSO-E returned no day-ahead prices for the requested period."
             )
         if fail_on_incomplete_data:
-            expected_periods = int(
-                (until_time - from_time) / pricing_sensor.event_resolution
-            )
-            covered_periods = count_covered_periods(
-                prices, until_time, pricing_sensor.event_resolution
-            )
+            resolution = counted_resolution(pricing_sensor)
+            expected_periods = int((until_time - from_time) / resolution)
+            covered_periods = count_covered_periods(prices, until_time, resolution)
             if covered_periods < expected_periods:
                 raise ValueError(
                     "ENTSO-E returned incomplete day-ahead prices: "
