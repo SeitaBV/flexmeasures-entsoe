@@ -315,6 +315,18 @@ def count_covered_periods(
     return int(covered / resolution)
 
 
+def counted_resolution(sensor: Sensor) -> timedelta:
+    """
+    The resolution at which to count the periods that data for this sensor should cover.
+
+    From timely-beliefs 6 on, the resolution of a daily sensor is a calendar day, which lasts 23 or 25 hours
+    when the clocks change, so data for such a sensor is counted by the hour.
+    """
+    if isinstance(sensor.event_resolution, timedelta):
+        return sensor.event_resolution
+    return pd.Timedelta(hours=1)
+
+
 def covered_durations(
     index: pd.DatetimeIndex, until_time: pd.Timestamp
 ) -> dict[pd.Timestamp, pd.Timedelta]:
@@ -425,7 +437,7 @@ def parse_from_and_to_dates(
 
 
 def _resample_mixed_resolutions(
-    s: pd.Series, spacings: pd.Series, sensor: Sensor
+    s: pd.Series, spacings: pd.Series, sensor: Sensor, target_resolution: timedelta
 ) -> Optional[pd.Series]:
     """Resample a series that mixes resolutions (e.g. hourly followed by 15-minute prices).
 
@@ -449,7 +461,7 @@ def _resample_mixed_resolutions(
     nearest = pd.concat([index_spacing, index_spacing.shift(-1)], axis=1).min(axis=1)
     positions = native.searchsorted(nearest.values, side="right") - 1
     durations = native[positions.clip(min=0)]
-    step = min(native[0], sensor.event_resolution)
+    step = min(native[0], target_resolution)
     slots = np.asarray(durations // step)
     offsets = np.arange(slots.sum()) - np.repeat(slots.cumsum() - slots, slots)
     index = s.index.repeat(slots) + step * offsets
@@ -457,10 +469,10 @@ def _resample_mixed_resolutions(
     logger = current_app.logger if has_app_context() else getLogger(__name__)
     logger.warning(
         f"Data for {sensor.name} mixes resolutions {[str(r) for r in native]}, "
-        f"resampling each part to the sensor resolution of {sensor.event_resolution}."
+        f"resampling each part to a resolution of {target_resolution}."
     )
-    if step < sensor.event_resolution:
-        s = s.resample(sensor.event_resolution).mean().dropna()
+    if step < target_resolution:
+        s = s.resample(target_resolution).mean().dropna()
     return s
 
 
@@ -488,6 +500,38 @@ def infer_frequency(index: pd.DatetimeIndex) -> Optional[BaseOffset]:
 
 
 def resample_if_needed(s: pd.Series, sensor: Sensor) -> pd.Series:
+    """Resample a series to the resolution of the sensor, if it has another one.
+
+    From timely-beliefs 6 on, the resolution of a daily sensor is a calendar day (a NominalDuration) instead of a timedelta.
+    Then each day gets the mean of its hours, from midnight to midnight in the timezone of the sensor.
+    """
+    resolution = sensor.event_resolution
+    is_duration = isinstance(resolution, timedelta)
+    if is_duration:
+        is_longer_than_a_day = resolution > timedelta(days=1)
+    else:
+        is_longer_than_a_day = (
+            resolution.months or resolution.days != 1 or resolution.time
+        )
+    if is_longer_than_a_day:
+        # An import may cover only part of such an event.
+        raise ValueError(
+            f"Cannot import into sensor {sensor.name}, because its resolution is {resolution}. Use a resolution of a day or shorter."
+        )
+    if is_duration:
+        return _resample_to(s, sensor, resolution)
+    hourly = _resample_to(s, sensor, pd.Timedelta(hours=1))
+    return (
+        hourly.tz_convert(sensor.timezone)
+        .resample(resolution.to_offset())
+        .mean()
+        .dropna()
+    )
+
+
+def _resample_to(
+    s: pd.Series, sensor: Sensor, target_resolution: timedelta
+) -> pd.Series:
     inferred_frequency = infer_frequency(s.index)
     if inferred_frequency is not None:
         inferred_resolution = pd.to_timedelta(inferred_frequency)
@@ -500,7 +544,7 @@ def resample_if_needed(s: pd.Series, sensor: Sensor) -> pd.Series:
             raise ValueError(
                 "Data has no discernible frequency from which to derive an event resolution."
             )
-        mixed = _resample_mixed_resolutions(s, spacings, sensor)
+        mixed = _resample_mixed_resolutions(s, spacings, sensor, target_resolution)
         if mixed is not None:
             return mixed
         inferred_resolution = spacings.mode().iloc[0]
@@ -510,7 +554,6 @@ def resample_if_needed(s: pd.Series, sensor: Sensor) -> pd.Series:
             f"assuming an event resolution of {inferred_resolution} "
             "(the most common timestamp spacing)."
         )
-    target_resolution = sensor.event_resolution
     if inferred_resolution == target_resolution:
         return s
     elif inferred_resolution > target_resolution:
