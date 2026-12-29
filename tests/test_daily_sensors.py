@@ -61,9 +61,13 @@ def test_a_day_that_switches_to_15_minutes_weighs_each_hour_equally():
     assert daily.iloc[1] == pytest.approx(111.5)
 
 
-def test_a_monthly_sensor_is_refused():
-    with pytest.raises(ValueError, match="its resolution is P1M"):
-        resample_if_needed(series("1h"), FakeSensor(NominalDuration(months=1)))
+@pytest.mark.parametrize(
+    "resolution",
+    [NominalDuration(months=1), NominalDuration(days=7), timedelta(days=2)],
+)
+def test_a_sensor_that_records_per_more_than_a_day_is_refused(resolution):
+    with pytest.raises(ValueError, match="Use a resolution of a day or shorter"):
+        resample_if_needed(series("1h"), FakeSensor(resolution))
 
 
 @pytest.fixture(params=["prices", "generation"])

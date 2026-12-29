@@ -506,12 +506,20 @@ def resample_if_needed(s: pd.Series, sensor: Sensor) -> pd.Series:
     Then each day gets the mean of its hours, from midnight to midnight in the timezone of the sensor.
     """
     resolution = sensor.event_resolution
-    if isinstance(resolution, timedelta):
-        return _resample_to(s, sensor, resolution)
-    if resolution.months or resolution.time:
+    is_duration = isinstance(resolution, timedelta)
+    if is_duration:
+        is_longer_than_a_day = resolution > timedelta(days=1)
+    else:
+        is_longer_than_a_day = (
+            resolution.months or resolution.days != 1 or resolution.time
+        )
+    if is_longer_than_a_day:
+        # An import may cover only part of such an event.
         raise ValueError(
             f"Cannot import into sensor {sensor.name}, because its resolution is {resolution}. Use a resolution of a day or shorter."
         )
+    if is_duration:
+        return _resample_to(s, sensor, resolution)
     hourly = _resample_to(s, sensor, pd.Timedelta(hours=1))
     return (
         hourly.tz_convert(sensor.timezone)
