@@ -1,7 +1,9 @@
 """Registration and schema tests for the ENTSO-E price automation."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from importlib import import_module
+import time
 from types import SimpleNamespace
 
 from entsoe.exceptions import NoMatchingDataError
@@ -89,25 +91,74 @@ def test_day_ahead_price_automation_registration():
     assert handler.queue == "ingestion"
 
 
-def test_imports_are_declared_safe_to_retry():
-    """FlexMeasures only lets automations of a plugin's type retry failed jobs if the plugin declares that safe."""
-    if "safe_to_retry" not in type(__automation_types__[0]).__dataclass_fields__:
-        pytest.skip("This FlexMeasures release does not retry the jobs of plugins.")
+@dataclass
+class HandlerThatDoesNotRetry:
+    """What FlexMeasures' AutomationHandler had before its automations could retry."""
 
-    assert [handler.safe_to_retry for handler in __automation_types__] == [True, True]
+    type_id: str
 
 
-def test_imports_are_declared_safe_to_queue_again():
-    """FlexMeasures only queues a run of a plugin's type again, after queueing it failed, if the plugin declares that safe."""
-    if "safe_to_requeue" not in type(__automation_types__[0]).__dataclass_fields__:
+@dataclass
+class HandlerThatRetriesJobs(HandlerThatDoesNotRetry):
+    safe_to_retry: bool = False
+
+
+@dataclass
+class HandlerThatRetries(HandlerThatRetriesJobs):
+    safe_to_requeue: bool = False
+
+
+@pytest.mark.parametrize(
+    "handler_class, expected_settings",
+    [
+        (HandlerThatDoesNotRetry, {}),
+        (HandlerThatRetriesJobs, {"safe_to_retry": True}),
+        (HandlerThatRetries, {"safe_to_retry": True, "safe_to_requeue": True}),
+    ],
+)
+def test_retry_settings_are_declared_if_flexmeasures_knows_them(
+    handler_class, expected_settings
+):
+    """Older FlexMeasures releases would refuse a setting they do not know."""
+    settings = utils.get_retry_settings(handler_class)
+
+    assert settings == expected_settings
+    handler_class(type_id="import", **settings)
+
+
+@pytest.mark.parametrize(
+    "type_id", ["entsoe-day-ahead-prices", "entsoe-day-ahead-generation"]
+)
+def test_imports_are_declared_safe_to_retry_and_to_queue_again(type_id):
+    """FlexMeasures only retries the jobs of a plugin's type, and only queues its runs again, if the plugin declares that safe."""
+    [handler] = [h for h in __automation_types__ if h.type_id == type_id]
+    settings = utils.get_retry_settings(type(handler))
+    if not settings:
         pytest.skip(
-            "This FlexMeasures release does not queue the runs of plugins again."
+            "This FlexMeasures release does not retry the automations of plugins."
         )
 
-    assert [handler.safe_to_requeue for handler in __automation_types__] == [
-        True,
-        True,
-    ]
+    assert {name: getattr(handler, name) for name in settings} == settings
+
+
+def test_a_moment_without_a_timezone_is_read_as_utc(monkeypatch):
+    """Otherwise the timezone of the machine would decide which day is today."""
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    time.tzset()
+    try:
+        start, _ = utils.parse_from_and_to_dates(
+            None,
+            None,
+            "Europe/Amsterdam",
+            default_to="today",
+            # 01:30 on the 24th in Amsterdam, but still the 23rd there if read as Auckland's time
+            now=datetime(2026, 9, 23, 23, 30),
+        )
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+    assert start == pd.Timestamp("2026-09-24", tz="Europe/Amsterdam")
 
 
 @pytest.mark.parametrize("importer", ["prices", "generation"])

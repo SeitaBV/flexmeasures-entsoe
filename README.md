@@ -95,7 +95,10 @@ Set `fail-on-incomplete-data: true` in the parameter file, so that an import wit
     --job-retry-delay PT2H
 ```
 
-This tries again about every 2 hours, at most 4 times. A retry after midnight still imports the day that the first attempt was for. Automations that depend on the import wait until it succeeds or runs out of retries.
+This tries again about every 2 hours, at most 4 times.
+The `import-range` counts from when the import's job was queued, which for a retry is when its first attempt was queued.
+So a retry after midnight still imports the day that the first attempt was for, and so does an import that had to wait for a worker until after midnight.
+Automations that depend on the import wait until it succeeds or runs out of retries.
 
 The automation records under its own ENTSO-E source. That source belongs to the organisation owning the asset.
 On a public asset, it belongs to the ENTSO-E account, as the source of the CLI import does, so filtering by that
