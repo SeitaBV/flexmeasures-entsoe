@@ -87,6 +87,19 @@ that includes the ingestion queue must be running:
 flexmeasures jobs run-worker --queue ingestion
 ```
 
+If your FlexMeasures version lets plugin automations retry failed jobs, an import can be tried again until ENTSO-E has published all prices.
+Set `fail-on-incomplete-data: true` in the parameter file, so that an import without all prices fails, and add the retry settings, for example:
+
+```bash
+    --max-job-retries 4 \
+    --job-retry-delay PT2H
+```
+
+This tries again about every 2 hours, at most 4 times.
+The `import-range` counts from when the import's job was queued, which for a retry is when its first attempt was queued.
+So a retry after midnight still imports the day that the first attempt was for, and so does an import that had to wait for a worker until after midnight.
+Automations that depend on the import wait until it succeeds or runs out of retries.
+
 The automation records under its own ENTSO-E source. That source belongs to the organisation owning the asset.
 On a public asset, it belongs to the ENTSO-E account, as the source of the CLI import does, so filtering by that
 account finds both (from FlexMeasures v1.3.0 on; before, it belongs to no organisation).

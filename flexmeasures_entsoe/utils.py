@@ -1,6 +1,7 @@
 import contextlib
 from typing import Dict, Optional, Tuple, Union
-from datetime import datetime, time, timedelta
+from dataclasses import fields
+from datetime import datetime, time, timedelta, timezone
 from logging import Logger, getLogger
 import re
 
@@ -16,6 +17,7 @@ import click
 import pytz
 import entsoe
 import requests
+from rq import get_current_job
 
 from flexmeasures.data.utils import get_data_source, save_to_db
 from flexmeasures import (
@@ -392,21 +394,56 @@ def drop_data_at_or_after(
     return data[data.index < until_time]
 
 
+def get_retry_settings(handler_class: type) -> Dict[str, bool]:
+    """The settings that declare an automation type safe to retry and safe to queue again, as far as the installed FlexMeasures knows them.
+
+    :param handler_class: FlexMeasures' AutomationHandler, a dataclass which has these settings from FlexMeasures v1.3.0 on.
+    """
+    known_settings = {field.name for field in fields(handler_class)}
+    return {
+        setting: True
+        for setting in ("safe_to_retry", "safe_to_requeue")
+        if setting in known_settings
+    }
+
+
+def get_job_creation_time() -> Optional[datetime]:
+    """When the job being worked on was first queued, or None outside a job.
+
+    This goes for a first attempt, too: a job that waited in the queue, for a worker or for another job, imports the days counted from when it was queued.
+    A retry runs the same job again, so it finds the same time, also when it runs on a later day.
+    That way, an import of tomorrow's data that is retried after midnight still gets the day it was meant to get.
+    """
+    job = get_current_job()
+    if job is None or job.created_at is None:
+        return None
+    if job.created_at.tzinfo is None:  # RQ 1 and 2 keep times in UTC, without saying so
+        return job.created_at.replace(tzinfo=timezone.utc)
+    return job.created_at
+
+
 def parse_from_and_to_dates(
     from_date: Optional[datetime],
     until_date: Optional[datetime],
     country_timezone: str,
     default_to: str = "today-and-tomorrow",  # Can be "tomorrow" or "today"
+    now: Optional[datetime] = None,
 ) -> Tuple[pd.Timestamp, pd.Timestamp]:
     """
     Parse CLI options for start and end date (or set default to today and tomorrow) for inout to entsoe-py
     Note: we expect only dates as input here, and until_date is inclusive, so we end at the midnight after it - so if from_date is equal to until_date, we return 00:00 and 24:00 of that day.
     The end is exclusive. Both are local midnights, so a day with a DST transition lasts 23 or 25 hours.
     Note:  entsoe-py expects time params as pd.Timestamp
+
+    :param now: the moment that decides which day is today, the current time by default. Without a timezone, it is read as UTC.
     """
     tz = pytz.timezone(country_timezone)
     # Count in local calendar days (naive), and only localize the results
-    today_start = datetime.combine(datetime.now(tz).date(), time())
+    if now is None:
+        now = datetime.now(tz)
+    elif now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    today_start = datetime.combine(now.astimezone(tz).date(), time())
 
     if default_to == "today":
         default_start = today_start

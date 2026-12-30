@@ -1,6 +1,10 @@
 """Registration and schema tests for the ENTSO-E price automation."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from importlib import import_module
+import time
+from types import SimpleNamespace
 
 from entsoe.exceptions import NoMatchingDataError
 from marshmallow import ValidationError
@@ -10,7 +14,7 @@ import pytest
 
 pytest.importorskip("flexmeasures.data.automations")
 
-from flexmeasures_entsoe import __automation_types__  # noqa: E402
+from flexmeasures_entsoe import __automation_types__, utils  # noqa: E402
 from flexmeasures_entsoe.prices.automation import (  # noqa: E402
     EntsoeDayAheadPriceConfigSchema,
     EntsoeDayAheadPriceImporter,
@@ -85,6 +89,119 @@ def test_day_ahead_price_automation_registration():
     assert handler.type_id == "entsoe-day-ahead-prices"
     assert handler.generator_class is EntsoeDayAheadPriceImporter
     assert handler.queue == "ingestion"
+
+
+@dataclass
+class HandlerThatDoesNotRetry:
+    """What FlexMeasures' AutomationHandler had before its automations could retry."""
+
+    type_id: str
+
+
+@dataclass
+class HandlerThatRetriesJobs(HandlerThatDoesNotRetry):
+    safe_to_retry: bool = False
+
+
+@dataclass
+class HandlerThatRetries(HandlerThatRetriesJobs):
+    safe_to_requeue: bool = False
+
+
+@pytest.mark.parametrize(
+    "handler_class, expected_settings",
+    [
+        (HandlerThatDoesNotRetry, {}),
+        (HandlerThatRetriesJobs, {"safe_to_retry": True}),
+        (HandlerThatRetries, {"safe_to_retry": True, "safe_to_requeue": True}),
+    ],
+)
+def test_retry_settings_are_declared_if_flexmeasures_knows_them(
+    handler_class, expected_settings
+):
+    """Older FlexMeasures releases would refuse a setting they do not know."""
+    settings = utils.get_retry_settings(handler_class)
+
+    assert settings == expected_settings
+    handler_class(type_id="import", **settings)
+
+
+@pytest.mark.parametrize(
+    "type_id", ["entsoe-day-ahead-prices", "entsoe-day-ahead-generation"]
+)
+def test_imports_are_declared_safe_to_retry_and_to_queue_again(type_id):
+    """FlexMeasures only retries the jobs of a plugin's type, and only queues its runs again, if the plugin declares that safe."""
+    [handler] = [h for h in __automation_types__ if h.type_id == type_id]
+    settings = utils.get_retry_settings(type(handler))
+    if not settings:
+        pytest.skip(
+            "This FlexMeasures release does not retry the automations of plugins."
+        )
+
+    assert {name: getattr(handler, name) for name in settings} == settings
+
+
+def test_a_moment_without_a_timezone_is_read_as_utc(monkeypatch):
+    """Otherwise the timezone of the machine would decide which day is today."""
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    time.tzset()
+    try:
+        start, _ = utils.parse_from_and_to_dates(
+            None,
+            None,
+            "Europe/Amsterdam",
+            default_to="today",
+            # 01:30 on the 24th in Amsterdam, but still the 23rd there if read as Auckland's time
+            now=datetime(2026, 9, 23, 23, 30),
+        )
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+    assert start == pd.Timestamp("2026-09-24", tz="Europe/Amsterdam")
+
+
+@pytest.mark.parametrize("importer", ["prices", "generation"])
+def test_a_retry_after_midnight_imports_the_day_the_first_attempt_was_for(
+    monkeypatch, importer
+):
+    """A failed job is retried as the same job, so "tomorrow" keeps counting from when that job was first queued."""
+    # 23:30 on the 23rd in Amsterdam, while the retry runs whenever this test does
+    job = SimpleNamespace(created_at=datetime(2026, 9, 23, 21, 30))
+    monkeypatch.setattr(utils, "get_current_job", lambda: job)
+    module = import_module(f"flexmeasures_entsoe.{importer}.automation")
+    ranges = []
+
+    class StopHere(Exception):
+        pass
+
+    def start_import_log(import_type, from_time, until_time, *args):
+        ranges.append((from_time, until_time))
+        raise StopHere
+
+    monkeypatch.setattr(module, "create_entsoe_client", lambda: None)
+    monkeypatch.setattr(module, "start_import_log", start_import_log)
+    generator_class = {
+        "prices": "EntsoeDayAheadPriceImporter",
+        "generation": "EntsoeDayAheadGenerationImporter",
+    }[importer]
+    generator = object.__new__(getattr(module, generator_class))
+    generator._config = {
+        "sensor": FakeSensor(),
+        "sensors": {"scheduled_generation": FakeSensor()},
+        "country_code": "NL",
+        "country_timezone": "Europe/Amsterdam",
+    }
+
+    with pytest.raises(StopHere):
+        generator._compute(import_range="tomorrow")
+
+    assert ranges == [
+        (
+            pd.Timestamp("2026-09-24", tz="Europe/Amsterdam"),
+            pd.Timestamp("2026-09-25", tz="Europe/Amsterdam"),
+        )
+    ]
 
 
 def test_automation_fields_use_wire_safe_names():
