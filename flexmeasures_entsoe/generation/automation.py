@@ -10,6 +10,7 @@ from flexmeasures.data.schemas import SensorIdField
 from .. import DEFAULT_DATA_SOURCE_NAME
 from ..utils import (
     count_covered_periods,
+    counted_resolution,
     covered_durations,
     create_entsoe_client,
     drop_data_at_or_after,
@@ -179,11 +180,10 @@ class EntsoeDayAheadGenerationImporter(DataGenerator):
             sensor = sensors[output]
             output_series = series[output]
             if fail_on_incomplete_data:
-                expected_periods = int(
-                    (until_time - from_time) / sensor.event_resolution
-                )
+                resolution = counted_resolution(sensor)
+                expected_periods = int((until_time - from_time) / resolution)
                 covered_periods = count_covered_periods(
-                    output_series, until_time, sensor.event_resolution
+                    output_series, until_time, resolution
                 )
                 if covered_periods < expected_periods:
                     raise ValueError(

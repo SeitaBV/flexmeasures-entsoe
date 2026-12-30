@@ -1,6 +1,7 @@
 """Automation support for importing ENTSO-E day-ahead prices."""
 
 import pandas as pd
+from entsoe.exceptions import NoMatchingDataError
 from flask import current_app
 from marshmallow import fields, Schema, validate
 
@@ -8,8 +9,10 @@ from flexmeasures.data.models.data_sources import DataGenerator
 from flexmeasures.data.schemas import SensorIdField
 
 from .. import DEFAULT_DATA_SOURCE_NAME
+from ..geography import get_bidding_zones
 from ..utils import (
     count_covered_periods,
+    counted_resolution,
     create_entsoe_client,
     drop_data_at_or_after,
     ensure_country_code_and_timezone,
@@ -101,21 +104,30 @@ class EntsoeDayAheadPriceImporter(DataGenerator):
             country_timezone,
         )
         log.info("Getting prices ...")
-        prices: pd.Series = client.query_day_ahead_prices(
-            country_code, start=from_time, end=until_time
-        )
+        try:
+            prices: pd.Series = client.query_day_ahead_prices(
+                country_code, start=from_time, end=until_time
+            )
+        except NoMatchingDataError as exc:
+            # This error has no message of its own.
+            bidding_zones = get_bidding_zones(country_code)
+            hint = (
+                f" It is not a bidding zone, so use {' or '.join(bidding_zones)} instead."
+                if bidding_zones
+                else ""
+            )
+            raise ValueError(
+                f"ENTSO-E has no day-ahead prices for {country_code} from {from_time} until {until_time}.{hint}"
+            ) from exc
         prices = drop_data_at_or_after(prices, until_time=until_time)
         if prices.empty:
             raise ValueError(
                 "ENTSO-E returned no day-ahead prices for the requested period."
             )
         if fail_on_incomplete_data:
-            expected_periods = int(
-                (until_time - from_time) / pricing_sensor.event_resolution
-            )
-            covered_periods = count_covered_periods(
-                prices, until_time, pricing_sensor.event_resolution
-            )
+            resolution = counted_resolution(pricing_sensor)
+            expected_periods = int((until_time - from_time) / resolution)
+            covered_periods = count_covered_periods(prices, until_time, resolution)
             if covered_periods < expected_periods:
                 raise ValueError(
                     "ENTSO-E returned incomplete day-ahead prices: "
